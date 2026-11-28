@@ -1337,5 +1337,8 @@ const EN = {
   'Guardar nueva hora': 'Save new time',
   'Reprogramada para {w}.': 'Rescheduled for {w}.',
   'Muestra de la canción: Instagram la agrega al publicar.': 'Song preview: Instagram adds it when publishing.',
+  '🎵 Canción cambiada por «{m}».': '🎵 Song changed to “{m}”.',
+  'Cambiar': 'Change',
+  'Cambiar música': 'Change music',
 }
 export default EN

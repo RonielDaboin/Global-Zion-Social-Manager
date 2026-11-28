@@ -40,6 +40,7 @@ export default function Calendar({ edit }) {
   const monthPosts = posts.filter((p) => { const t = new Date(when(p)); return t.getFullYear() === y && t.getMonth() === m })
   const counts = monthPosts.reduce((a, p) => ({ ...a, [p.status]: (a[p.status] || 0) + 1 }), {})
   const [open, setOpen] = useState(null)
+  const shown = open && (posts.find((p) => p.id === open.id) || open) // al día si cambia desde la vista previa
   const [exp, setExp] = useState(null)
   const [day, setDay] = useState(null)
   const dayPosts = day ? forDay(day).sort((a, b) => new Date(when(a)) - new Date(when(b))) : []
@@ -143,10 +144,10 @@ export default function Calendar({ edit }) {
       )}
       {open && (
         <PostPreview
-          p={open}
+          p={shown}
           onClose={() => setOpen(null)}
-          actions={() => open.status !== 'published' && open.status !== 'publishing' && (
-            <button className="btn primary sm" onClick={() => { edit(open); setOpen(null) }}><Icon name="edit" size={14} /> {t('Editar')}</button>
+          actions={() => shown.status !== 'published' && shown.status !== 'publishing' && (
+            <button className="btn primary sm" onClick={() => { edit(shown); setOpen(null) }}><Icon name="edit" size={14} /> {t('Editar')}</button>
           )}
         />
       )}

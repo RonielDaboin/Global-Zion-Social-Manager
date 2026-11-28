@@ -12,9 +12,10 @@ const FRESH_MS = 10 * 60000 // pasado este tiempo, la lista abierta se vuelve a 
 const plain = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 const length = (ms) => (ms ? `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}` : '')
 
-export default function IgMusic({ value, onChange, notify, photo = false }) {
+/** Con `onClose` funciona como cambio rápido: entra con la lista abierta y no permite quitar la canción. */
+export default function IgMusic({ value, onChange, notify, photo = false, onClose }) {
   useLang()
-  const [open, setOpen] = useState(!value)
+  const [open, setOpen] = useState(!value || !!onClose)
   const [kind, setKind] = useState('music')
   const [query, setQuery] = useState('')
   const [list, setList] = useState(null) // { tracks, after, kind, text }: lo último que respondió Instagram
@@ -79,7 +80,7 @@ export default function IgMusic({ value, onChange, notify, photo = false }) {
     }
     if (n === asked.current) setBusy(false)
   }
-  useEffect(() => { if (!value) search() }, []) // eslint-disable-line
+  useEffect(() => { if (open) search() }, []) // eslint-disable-line
 
   const loadFavs = () => fetchFavorites().then((l) => { setFavs(l); setFavError('') }).catch((e) => setFavError(e.message))
   useEffect(() => { loadFavs() }, [])
@@ -149,8 +150,8 @@ export default function IgMusic({ value, onChange, notify, photo = false }) {
     <div className="igm">
       <div className="igm-head">
         <div><b>🎵 {t('Música de Instagram (opcional)')}</b><small>{t('Instagram la agrega al publicar el Reel. No se puede ver la mezcla antes de publicar.')}</small></div>
-        {!open && <button type="button" className="btn ghost sm" onClick={show}>{value ? t('Cambiar música') : t('Elegir música')}</button>}
-        {open && <button type="button" className="btn ghost sm" onClick={() => { stop(); setOpen(false) }}>{t('Cerrar')}</button>}
+        {!open && !onClose && <button type="button" className="btn ghost sm" onClick={show}>{value ? t('Cambiar música') : t('Elegir música')}</button>}
+        {(open || onClose) && <button type="button" className="btn ghost sm" onClick={() => { stop(); if (onClose) onClose(); else setOpen(false) }}>{t('Cerrar')}</button>}
       </div>
 
       {value && (
@@ -159,7 +160,7 @@ export default function IgMusic({ value, onChange, notify, photo = false }) {
             {playButton(value)}
             <div className="igm-info"><b>{value.title}</b><small>{[value.artist, length(value.duration)].filter(Boolean).join(' · ')}</small></div>
             {star(value)}
-            <button type="button" className="btn danger sm" onClick={() => { stop(); onChange(null) }}>{t('Quitar')}</button>
+            {!onClose && <button type="button" className="btn danger sm" onClick={() => { stop(); onChange(null) }}>{t('Quitar')}</button>}
           </div>
           <div className="igm-vols">
             {[['volume', 'Volumen de la música'], ['videoVolume', 'Volumen de tu video']].filter(([key]) => !photo || key === 'volume').map(([key, label]) => (

@@ -5,6 +5,7 @@ import { loadVideo } from '../lib/mediaStore.js'
 import { PLATFORMS, EMAIL_PROVIDERS } from '../lib/formats.js'
 import { t, useLang } from '../lib/i18n.jsx'
 import { socialCall } from '../lib/social.js'
+import IgMusic from './IgMusic.jsx'
 import { Avatar, PlatformLogo, StatusTag, Icon, fmtDate } from './ui.jsx'
 
 function Media({ p, vurl, className }) {
@@ -19,7 +20,7 @@ const Av = ({ name }) => <span className="sim-av">{(name || '?').replace('@', ''
  * La canción de Instagram no viene dentro del video (Instagram la agrega al publicar): aquí suena su muestra aparte.
  * Se puede escuchar sola y también acompaña al video cuando se reproduce.
  */
-function Song({ music, video }) {
+function Song({ music, video, onSwap }) {
   const audio = useRef(null)
   const [url, setUrl] = useState(null)
   const [playing, setPlaying] = useState(false)
@@ -77,12 +78,30 @@ function Song({ music, video }) {
         <b>♫ {name}</b>
         <small>{error ? t('No se puede escuchar esta pista desde la app.') : t('Muestra de la canción: Instagram la agrega al publicar.')}</small>
       </div>
+      {onSwap && <button type="button" className="sim-swap" onClick={() => { audio.current.pause(); video?.pause(); onSwap() }}>🔁 {t('Cambiar')}</button>}
       <audio ref={audio} src={url || undefined} preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
     </div>
   )
 }
 
-function Instagram({ p, h, vurl, when }) {
+/** Cambio rápido de la canción, sin pasar por el editor. */
+function SongPicker({ post, onChange, onClose, notify }) {
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  })
+  return createPortal(
+    <div className="modal-bg" onClick={(e) => { e.stopPropagation(); onClose() }} role="dialog" aria-modal="true" aria-label={t('Cambiar música')}>
+      <div className="modal song-modal" onClick={(e) => e.stopPropagation()}>
+        <IgMusic value={post.igMusic} onChange={onChange} onClose={onClose} notify={notify} photo={post.mediaType !== 'video'} />
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+function Instagram({ p, h, vurl, when, onSwap }) {
   const [video, setVideo] = useState(null)
   // El video llega después de la captura: la referencia cambia con él para volver a buscarlo
   const holder = useCallback((el) => { if (el) setVideo(el.querySelector('video')) }, [vurl])
@@ -90,7 +109,7 @@ function Instagram({ p, h, vurl, when }) {
     <div className="sim sim-ig">
       <div className="sim-head"><Av name={h} /><b>{h.replace('@', '')}</b><span className="sim-dots">•••</span></div>
       <div ref={holder}><Media p={p} vurl={vurl} className="sim-media sq" /></div>
-      {p.igMusic && <Song music={p.igMusic} video={video} />}
+      {p.igMusic && <Song key={p.igMusic.id} music={p.igMusic} video={video} onSwap={onSwap} />}
       <div className="sim-acts"><span>♡</span><span>💬</span><span>➤</span><span className="r">🔖</span></div>
       <div className="sim-body"><b>{h.replace('@', '')}</b> {p.caption}</div>
       <small className="sim-time">{when}</small>
@@ -232,7 +251,7 @@ function ImageZoom({ src, onClose }) {
 }
 
 export default function PostPreview({ p, onClose, actions }) {
-  const { accounts, session } = useApp()
+  const { accounts, session, savePost, notify } = useApp()
   const [vurl, setVurl] = useState(null)
   const [tab, setTab] = useState(p.platforms[0])
   useLang()
@@ -246,11 +265,26 @@ export default function PostPreview({ p, onClose, actions }) {
   const [zoom, setZoom] = useState(null) // imagen abierta a pantalla completa
   const openZoom = (e) => { if (e.target.matches('img.sim-media, img.sim-bg')) setZoom(e.target.src) }
 
+  const [swapping, setSwapping] = useState(false)
+  const canSwap = ['draft', 'scheduled', 'failed'].includes(p.status) // lo publicado ya no se puede cambiar
+  const changeSong = (igMusic) => {
+    savePost({ ...p, igMusic })
+    // Si el editor dejó esta publicación a medias, se actualiza también para que no vuelva la canción anterior
+    const key = `gz_wip_${session.id}_${p.id}`
+    try {
+      const wip = JSON.parse(localStorage.getItem(key))
+      if (wip) localStorage.setItem(key, JSON.stringify({ ...wip, igMusic, photoReel: p.mediaType !== 'video' }))
+    } catch { /* ignore */ }
+    if (igMusic.id === p.igMusic.id) return // solo se movió el volumen
+    setSwapping(false)
+    notify(t('🎵 Canción cambiada por «{m}».', { m: igMusic.title }))
+  }
+
   const [closing, setClosing] = useState(false)
   const close = () => { if (closing) return; setClosing(true); setTimeout(onClose, 220) }
   useEffect(() => {
     // Con la imagen ampliada, Esc cierra solo la imagen (lo maneja ImageZoom)
-    const k = (e) => { if (e.key === 'Escape' && !zoom) close() }
+    const k = (e) => { if (e.key === 'Escape' && !zoom && !swapping) close() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   })
@@ -272,7 +306,7 @@ export default function PostPreview({ p, onClose, actions }) {
           <div className="row pv-end"><StatusTag s={p.status} /><button className="icon-btn pv-x" onClick={close} title={t('Cerrar')} aria-label={t('Cerrar')}><Icon name="x" size={20} /></button></div>
         </div>
         <div className="sim-stage" onClick={openZoom}>
-          {tab === 'instagram' && <Instagram {...props} />}
+          {tab === 'instagram' && <Instagram {...props} onSwap={canSwap ? () => setSwapping(true) : undefined} />}
           {tab === 'tiktok' && <TikTok {...props} />}
           {tab === 'facebook' && <Facebook {...props} />}
           {tab === 'twitter' && <X {...props} />}
@@ -294,6 +328,7 @@ export default function PostPreview({ p, onClose, actions }) {
           <span>{t('Simulación de cómo se ve la publicación')}</span>
         </small>
         {actions && <div className="row">{actions(close)}</div>}
+        {swapping && canSwap && <SongPicker post={p} onChange={changeSong} onClose={() => setSwapping(false)} notify={notify} />}
         {zoom && <ImageZoom src={zoom} onClose={() => setZoom(null)} />}
       </div>
     </div>,
