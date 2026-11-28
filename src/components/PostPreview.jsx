@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../lib/store.jsx'
 import { loadVideo } from '../lib/mediaStore.js'
@@ -6,6 +6,11 @@ import { PLATFORMS, EMAIL_PROVIDERS } from '../lib/formats.js'
 import { t, useLang } from '../lib/i18n.jsx'
 import { socialCall } from '../lib/social.js'
 import IgMusic from './IgMusic.jsx'
+import AutoPost from './AutoPost.jsx'
+import { canQuickEdit } from '../lib/designInfo.js'
+import { renderToDataURL } from '../lib/render.js'
+import { composeCaption, sheetFromCaption } from '../lib/postSheet.js'
+import { editorBridge } from '../lib/aliciaHelp.js'
 import { Avatar, PlatformLogo, StatusTag, Icon, fmtDate } from './ui.jsx'
 
 function Media({ p, vurl, className }) {
@@ -251,7 +256,7 @@ function ImageZoom({ src, onClose }) {
 }
 
 export default function PostPreview({ p, onClose, actions }) {
-  const { accounts, session, savePost, notify } = useApp()
+  const { accounts, session, savePost, notify, posts, access, openPlans } = useApp()
   const [vurl, setVurl] = useState(null)
   const [tab, setTab] = useState(p.platforms[0])
   useLang()
@@ -267,24 +272,60 @@ export default function PostPreview({ p, onClose, actions }) {
 
   const [swapping, setSwapping] = useState(false)
   const canSwap = ['draft', 'scheduled', 'failed'].includes(p.status) // lo publicado ya no se puede cambiar
-  const changeSong = (igMusic) => {
-    savePost({ ...p, igMusic })
-    // Si el editor dejó esta publicación a medias, se actualiza también para que no vuelva la canción anterior
+  // Si el editor dejó esta publicación a medias, se actualiza también para que no vuelva lo anterior
+  const patchWip = (changes) => {
     const key = `gz_wip_${session.id}_${p.id}`
     try {
       const wip = JSON.parse(localStorage.getItem(key))
-      if (wip) localStorage.setItem(key, JSON.stringify({ ...wip, igMusic, photoReel: p.mediaType !== 'video' }))
+      if (wip) localStorage.setItem(key, JSON.stringify({ ...wip, ...changes }))
     } catch { /* ignore */ }
+  }
+  const changeSong = (igMusic) => {
+    savePost({ ...p, igMusic })
+    patchWip({ igMusic, photoReel: p.mediaType !== 'video' })
     if (igMusic.id === p.igMusic.id) return // solo se movió el volumen
     setSwapping(false)
     notify(t('🎵 Canción cambiada por «{m}».', { m: igMusic.title }))
+  }
+
+  const [quick, setQuick] = useState(null) // «Edición rápida» abierta: la versión de la que parte
+  const postsRef = useRef(posts); postsRef.current = posts // la imagen tarda en armarse: se guarda sobre lo último
+  const quickReady = useMemo(() => canSwap && canQuickEdit(p), [canSwap, p.design, p.mediaType]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** ¿El editor tiene abierta esta misma publicación? Entonces la versión nueva va al editor. */
+  const inEditor = () => editorBridge.current?.snapshot()?.id === p.id
+  const openQuick = () => {
+    if (!access.limits.autoPost) return openPlans(t('La publicación automática con IA está disponible en el plan Premium.'))
+    const from = inEditor() ? editorBridge.current.design() : p
+    if (!canQuickEdit(from)) return notify(t('Esta imagen no admite edición rápida: ábrela con «Ver y editar».'), 'err')
+    return setQuick({ design: from.design, caption: from.caption, platforms: from.platforms })
+  }
+  const saveQuick = async (r) => {
+    const from = quick
+    setQuick(null)
+    try {
+      const sheet = r.caption !== from.caption ? sheetFromCaption(r.caption) : null
+      if (inEditor()) {
+        editorBridge.current.applyDesign(r.design, sheet)
+        return notify(t('Nueva versión aplicada. Revísala y guarda, programa o publica.'))
+      }
+      const image = await renderToDataURL(r.design)
+      const post = postsRef.current.find((x) => x.id === p.id)
+      if (!post || !['draft', 'scheduled', 'failed'].includes(post.status)) throw new Error(t('Esa publicación ya no se puede cambiar.'))
+      const maxLen = Math.min(...(post.platforms.length ? post.platforms : ['instagram']).map((x) => PLATFORMS[x].limit))
+      const caption = sheet ? composeCaption(sheet) : post.caption
+      if (caption.length > maxLen) throw new Error(t('El texto supera el límite de {n} caracteres', { n: maxLen }))
+      const text = sheet ? { sheet, caption } : {}
+      savePost({ ...post, design: r.design, format: r.design.format, image, ...text })
+      patchWip({ design: r.design, ...text })
+      return notify(t('✨ Guardé la nueva versión de la publicación.'))
+    } catch (e) { return notify(e.message, 'err') }
   }
 
   const [closing, setClosing] = useState(false)
   const close = () => { if (closing) return; setClosing(true); setTimeout(onClose, 220) }
   useEffect(() => {
     // Con la imagen ampliada, Esc cierra solo la imagen (lo maneja ImageZoom)
-    const k = (e) => { if (e.key === 'Escape' && !zoom && !swapping) close() }
+    const k = (e) => { if (e.key === 'Escape' && !zoom && !swapping && !quick) close() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   })
@@ -327,7 +368,13 @@ export default function PostPreview({ p, onClose, actions }) {
           )}
           <span>{t('Simulación de cómo se ve la publicación')}</span>
         </small>
-        {actions && <div className="row">{actions(close)}</div>}
+        {(actions || quickReady) && (
+          <div className="row">
+            {quickReady && <button type="button" className="btn primary sm" onClick={openQuick}>⚡ {t('Edición rápida')}</button>}
+            {actions?.(close)}
+          </div>
+        )}
+        {quick && createPortal(<AutoPost initial={quick} onClose={() => setQuick(null)} onGenerated={saveQuick} />, document.body)}
         {swapping && canSwap && <SongPicker post={p} onChange={changeSong} onClose={() => setSwapping(false)} notify={notify} />}
         {zoom && <ImageZoom src={zoom} onClose={() => setZoom(null)} />}
       </div>

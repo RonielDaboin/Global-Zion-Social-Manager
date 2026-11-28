@@ -867,6 +867,9 @@ img, video, canvas, svg { max-width: 100%; }
 .post-modal .sim-cap { max-height: 45%; overflow-y: auto; }
 .post-modal .sim-cap p { display: block; -webkit-line-clamp: unset; overflow: visible; white-space: pre-wrap; }
 .post-modal .sim-bg { object-fit: cover; }
+/* La imagen se ve completa, a todo el ancho y con su propia proporción: sin franjas negras */
+.post-modal .sim:not(.sim-yt) .sim-media { width: 100%; height: auto; max-height: none; aspect-ratio: auto; object-fit: contain; background: transparent; }
+.post-modal .sim:not(.sim-yt) .sim-media:not(.rd) { border-radius: 0; }
 .post-modal .pv-end { flex-wrap: nowrap; margin-left: auto; width: auto; gap: 6px; }
 .pv-x { min-width: 40px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--text); }
 .post-modal > .row:first-child { flex-wrap: nowrap; align-items: flex-start; }
