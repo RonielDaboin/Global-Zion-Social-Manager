@@ -577,10 +577,24 @@ h3.sub { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; colo
 .lightbox img { max-width: 94vw; max-height: 92vh; border-radius: 14px; box-shadow: 0 30px 80px #000; }
 .lb-close { position: absolute; top: 16px; right: 16px; }
 .post-modal .sim-stage img.sim-media, .post-modal .sim-stage img.sim-bg { cursor: zoom-in; }
-.pv-zoom .lb-close { position: fixed; top: max(16px, env(safe-area-inset-top)); background: #000a; color: #fff; }
-.pv-zoom img { cursor: zoom-in; }
-.pv-zoom.zoomed { display: flex; overflow: auto; padding: 0; overscroll-behavior: contain; }
-.pv-zoom.zoomed img { flex: none; margin: auto; width: min(1400px, 220vw); max-width: none; max-height: none; border-radius: 0; cursor: zoom-out; }
+/* Visor de imagen: fondo con los colores de la propia imagen y controles flotantes */
+.pv-zoom { position: fixed; inset: 0; z-index: 100; overflow: hidden; background: #070b16eb; backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2); animation: fadein .22s ease; transition: opacity .18s ease; }
+.pv-zoom.out { opacity: 0; pointer-events: none; }
+.pvz-glow { position: absolute; inset: -12%; background: center / cover no-repeat; filter: blur(90px) saturate(1.6); opacity: .28; pointer-events: none; -webkit-mask-image: radial-gradient(closest-side, #000 35%, transparent); mask-image: radial-gradient(closest-side, #000 35%, transparent); }
+.pvz-scroll { position: absolute; inset: 0; display: flex; padding: calc(72px + env(safe-area-inset-top)) 16px calc(84px + env(safe-area-inset-bottom)); }
+.pvz-scroll img { margin: auto; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; border-radius: 18px; box-shadow: 0 0 0 1px #ffffff1f, 0 24px 70px -12px #000c, 0 8px 24px #0006; cursor: zoom-in; animation: pvzIn .34s cubic-bezier(.2, .9, .3, 1.15) both; }
+.pv-zoom.out img { animation: none; transform: scale(.96); transition: transform .18s ease; }
+.pv-zoom.zoomed .pvz-scroll { overflow: auto; padding: 0; overscroll-behavior: contain; }
+.pv-zoom.zoomed .pvz-scroll img { flex: none; width: min(1400px, 220vw); max-width: none; max-height: none; border-radius: 0; box-shadow: none; cursor: zoom-out; animation: none; }
+.pv-zoom .pvz-btn { position: absolute; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; border: 1px solid #ffffff2b; border-radius: 999px; background: #141b2ecc; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: #fff; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1; box-shadow: 0 10px 28px #0007; cursor: pointer; transition: background .2s ease, border-color .2s ease, transform .2s ease; }
+.pv-zoom .pvz-btn:hover { background: #26314de6; border-color: #ffffff55; }
+.pv-zoom .pvz-btn:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+.pv-zoom .pvz-close { top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); width: 44px; padding: 0; }
+.pv-zoom .pvz-close:hover { transform: rotate(90deg); background: #ef4444; border-color: #ef4444; }
+.pv-zoom .pvz-toggle { bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; padding: 0 20px; white-space: nowrap; }
+.pv-zoom .pvz-toggle:hover { transform: translateY(-2px); }
+@keyframes pvzIn { from { opacity: 0; transform: translateY(18px) scale(.94); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pv-zoom, .pv-zoom img, .pv-zoom .pvz-btn { animation: none !important; transition: none !important; } }
 @keyframes fadein { from { opacity: 0 } }
 
 /* Mesa de trabajo: contrasta con el fondo de la web */
@@ -2680,6 +2694,8 @@ button.ali-thumb { padding: 0; border: 0; color: inherit; cursor: pointer; }
 .ali-warn { font-size: 12.5px; color: var(--red); overflow-wrap: anywhere; }
 .ali-item > .btn { justify-self: start; }
 .ali-item-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.ali-move { display: flex; flex-wrap: wrap; gap: 8px; }
+.ali-move .ali-warn { width: 100%; }
 .post-num { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; line-height: 1.5; color: #fff; background: linear-gradient(120deg, #3b92e0, #6a5be0 55%, #c2339b); }
 .quick-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
 

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../lib/store.jsx'
 import { loadVideo } from '../lib/mediaStore.js'
@@ -121,22 +121,39 @@ function Email({ p, h, vurl, prov, when }) {
 /** Solo la imagen, a pantalla completa. Al tocarla se amplía sobre ese punto para revisar los detalles. */
 function ImageZoom({ src, onClose }) {
   const [zoomed, setZoomed] = useState(false)
-  const toggle = (e) => {
-    e.stopPropagation()
-    const img = e.currentTarget
-    const box = img.parentElement
-    const r = img.getBoundingClientRect()
-    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height
+  const [closing, setClosing] = useState(false)
+  const scroll = useRef(null)
+  const image = useRef(null)
+  const close = () => { if (closing) return; setClosing(true); setTimeout(onClose, 180) }
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') close() }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  })
+  // x, y: punto de la imagen (0 a 1) que queda al centro al ampliar
+  const toggle = (x = 0.5, y = 0.5) => {
     setZoomed(!zoomed)
     if (!zoomed) requestAnimationFrame(() => {
+      const box = scroll.current, img = image.current
       box.scrollLeft = img.offsetLeft + x * img.offsetWidth - box.clientWidth / 2
       box.scrollTop = img.offsetTop + y * img.offsetHeight - box.clientHeight / 2
     })
   }
+  const tapImage = (e) => {
+    e.stopPropagation()
+    const r = e.currentTarget.getBoundingClientRect()
+    toggle((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
+  }
   return createPortal(
-    <div className={'lightbox pv-zoom' + (zoomed ? ' zoomed' : '')} onClick={onClose} role="dialog" aria-modal="true">
-      <button type="button" className="btn ghost sm lb-close" onClick={onClose} title={t('Cerrar')} aria-label={t('Cerrar')}>✕</button>
-      <img src={src} alt="" onClick={toggle} />
+    <div className={'pv-zoom' + (zoomed ? ' zoomed' : '') + (closing ? ' out' : '')} onClick={(e) => { e.stopPropagation(); close() }} role="dialog" aria-modal="true">
+      <div className="pvz-glow" style={{ backgroundImage: `url("${src}")` }} aria-hidden="true" />
+      <div className="pvz-scroll" ref={scroll}>
+        <img ref={image} src={src} alt="" onClick={tapImage} />
+      </div>
+      <button type="button" className="pvz-btn pvz-close" onClick={close} title={t('Cerrar')} aria-label={t('Cerrar')}><Icon name="x" size={20} /></button>
+      <button type="button" className="pvz-btn pvz-toggle" onClick={(e) => { e.stopPropagation(); toggle() }}>
+        <Icon name={zoomed ? 'zoomOut' : 'zoomIn'} size={18} /> {zoomed ? t('Ajustar') : t('Acercar')}
+      </button>
     </div>,
     document.body,
   )
@@ -160,8 +177,8 @@ export default function PostPreview({ p, onClose, actions }) {
   const [closing, setClosing] = useState(false)
   const close = () => { if (closing) return; setClosing(true); setTimeout(onClose, 220) }
   useEffect(() => {
-    // Con la imagen ampliada, Esc cierra primero solo la imagen
-    const k = (e) => { if (e.key !== 'Escape') return; if (zoom) setZoom(null); else close() }
+    // Con la imagen ampliada, Esc cierra solo la imagen (lo maneja ImageZoom)
+    const k = (e) => { if (e.key === 'Escape' && !zoom) close() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   })

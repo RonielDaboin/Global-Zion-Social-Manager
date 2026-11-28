@@ -1333,5 +1333,8 @@ const EN = {
   'Viendo lo que estás creando 👀': 'Watching what you’re creating 👀',
   'Cambios propuestos': 'Suggested changes',
   'No se puede deshacer: la hora anterior ya pasó y se publicaría al instante.': 'Can’t undo: the previous time has passed, so it would publish immediately.',
+  'Reprogramar': 'Reschedule',
+  'Guardar nueva hora': 'Save new time',
+  'Reprogramada para {w}.': 'Rescheduled for {w}.',
 }
 export default EN

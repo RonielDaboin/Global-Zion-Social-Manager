@@ -90,8 +90,7 @@ function ListHead({ label, count, folded, onToggle }) {
 }
 
 /** Fecha y hora de una publicación con el calendario propio de la app. */
-function When({ date, time, disabled, onChange }) {
-  const [open, setOpen] = useState(false)
+function When({ date, time, disabled, open, setOpen, onChange }) {
   const anchor = useRef(null)
   return (
     <>
@@ -139,14 +138,25 @@ function VideoPick({ videos, value, disabled, onChange }) {
   )
 }
 
-function Item({ it, post, videos, busy, working, onChange, onRemove, onEdit, onQuick }) {
+function Item({ it, post, videos, busy, working, onChange, onReschedule, onRemove, onEdit, onQuick }) {
   const video = it.type === 'video' ? videos?.find((v) => v.id === it.contentId) : null
   const created = !!it.postId
   const editableDate = !created || post?.status === 'draft'
   // Una vez programada o publicada manda la fecha de la publicación
   const at = post && post.status !== 'draft' && post.scheduledAt ? new Date(post.scheduledAt) : null
-  const date = at ? dayString(at) : it.date
-  const time = at ? timeString(at) : it.time
+  // Una programada se puede mover: la hora nueva queda en espera hasta confirmarla, así un clic a medias no la publica
+  const scheduled = post?.status === 'scheduled'
+  const [picking, setPicking] = useState(false)
+  const [moved, setMoved] = useState(null) // { date, time, error }
+  useEffect(() => { setMoved(null) }, [post?.status, post?.scheduledAt])
+  const saved = { date: at ? dayString(at) : it.date, time: at ? timeString(at) : it.time }
+  const { date, time } = (scheduled && moved) || saved
+  const move = (value) => setMoved(value.date === saved.date && value.time === saved.time ? null : value)
+  const confirmMove = () => {
+    const error = onReschedule(post, moved.date, moved.time)
+    if (error) setMoved({ ...moved, error })
+    else { setMoved(null); setPicking(false) }
+  }
   const thumb = post?.image || video?.thumb
   const networks = post?.platforms || it.platforms
   const [viewing, setViewing] = useState(false)
@@ -165,14 +175,21 @@ function Item({ it, post, videos, busy, working, onChange, onRemove, onEdit, onQ
           ? <button type="button" className="ali-thumb" onClick={() => setViewing(true)} title={t('Vista previa')} aria-label={t('Vista previa')}>{picture}</button>
           : <span className="ali-thumb" aria-hidden="true">{picture}</span>}
         <div className="ali-item-info">
-          <b>{post?.num && <span className="post-num">#{post.num}</span>}{it.type === 'video' ? t('Video') : t('Imagen')} · {dayLabel(date)}</b>
+          <b>{post?.num && <span className="post-num">#{post.num}</span>}{it.type === 'video' ? t('Video') : t('Imagen')} · {dayLabel(saved.date)}</b>
           <span className="ali-nets">{networks.map((p) => <span key={p} title={PLATFORMS[p].name}><PlatformLogo id={p} size={14} /></span>)}</span>
           {post && <StatusTag s={post.status} />}
           {created && !post && <small className="muted">{t('Esta publicación ya no está.')}</small>}
         </div>
         {!created && <button type="button" className="icon-btn" disabled={busy} onClick={onRemove} title={t('Quitar')} aria-label={t('Quitar')}><Icon name="x" size={15} /></button>}
       </div>
-      <When date={date} time={time} disabled={busy || !editableDate} onChange={onChange} />
+      <When date={date} time={time} disabled={busy || !(editableDate || scheduled)} open={picking} setOpen={setPicking} onChange={scheduled ? move : onChange} />
+      {scheduled && moved && (
+        <div className="ali-move">
+          {moved.error && <p className="ali-warn">⚠️ {moved.error}</p>}
+          <button type="button" className="btn primary sm" disabled={busy} onClick={confirmMove}>✅ {t('Guardar nueva hora')}</button>
+          <button type="button" className="btn ghost sm" onClick={() => { setMoved(null); setPicking(false) }}>{t('Cancelar')}</button>
+        </div>
+      )}
       {editableDate && isPast(date, time) && <p className="ali-warn">⚠️ {t('Esa hora ya pasó: cámbiala para poder programarla.')}</p>}
       {!created && (
         <>
@@ -190,6 +207,7 @@ function Item({ it, post, videos, busy, working, onChange, onRemove, onEdit, onQ
       {post && !['published', 'publishing'].includes(post.status) && (
         <div className="ali-item-btns">
           <button type="button" className="btn ghost sm" disabled={busy} onClick={() => onEdit(post)}><Icon name="edit" size={13} /> {t('Ver y editar')}</button>
+          {scheduled && !moved && <button type="button" className="btn ghost sm" disabled={busy} onClick={(e) => { e.stopPropagation(); setPicking(true) }}><Icon name="clock" size={13} /> {t('Reprogramar')}</button>}
           {quick && <button type="button" className="btn primary sm" disabled={busy} onClick={() => onQuick(post)}>⚡ {t('Edición rápida')}</button>}
         </div>
       )}
@@ -563,6 +581,19 @@ export default function Alicia({ page, onEdit }) {
     if (post?.status === 'draft' && at) savePost({ ...post, scheduledAt: at })
   }
 
+  /** Cambia la hora de una sola publicación ya programada. Devuelve el motivo si no se pudo. */
+  const reschedule = (it, post, date, time) => {
+    const current = postsRef.current.find((p) => p.id === post.id)
+    if (current?.status !== 'scheduled') return t('Esa publicación ya no se puede cambiar.')
+    const when = slotTime(date, time)
+    if (!(when > Date.now() + 60000)) return t('Elige una fecha futura')
+    try { scheduleAt(current, when) } catch (e) { return e.message }
+    patch(it.key, { date, time, error: null })
+    patchWip({ ...current, scheduledAt: when })
+    notify(t('Reprogramada para {w}.', { w: `${dayLabel(date)} · ${time}` }))
+    return null
+  }
+
   const markEdit = (key, value) => setEdits((l) => l.map((x) => (x.key === key ? { ...x, ...value } : x)))
   /** El editor abierto, si es la publicación a la que apunta el cambio. */
   const editorFor = (ed) => {
@@ -803,7 +834,7 @@ export default function Alicia({ page, onEdit }) {
               <ul hidden={folded.plan}>
                 {items.map((it) => (
                   <Item key={it.key} it={it} post={postOf(it)} videos={videos} busy={busy} working={progress?.key === it.key}
-                    onChange={(value) => change(it, value)} onRemove={() => setItems((l) => l.filter((x) => x.key !== it.key))}
+                    onChange={(value) => change(it, value)} onReschedule={(post, date, time) => reschedule(it, post, date, time)} onRemove={() => setItems((l) => l.filter((x) => x.key !== it.key))}
                     onEdit={(post) => { setOpen(false); onEdit(post) }} onQuick={(post) => openQuick(post.id)} />
                 ))}
               </ul>
