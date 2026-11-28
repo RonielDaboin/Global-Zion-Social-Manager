@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../lib/store.jsx'
 import { loadVideo } from '../lib/mediaStore.js'
 import { PLATFORMS, EMAIL_PROVIDERS } from '../lib/formats.js'
 import { t, useLang } from '../lib/i18n.jsx'
-import { PlatformLogo, StatusTag, Icon, fmtDate } from './ui.jsx'
+import { socialCall } from '../lib/social.js'
+import { Avatar, PlatformLogo, StatusTag, Icon, fmtDate } from './ui.jsx'
 
 function Media({ p, vurl, className }) {
   if (p.mediaType === 'video' && vurl) return <video className={className} src={vurl} poster={p.image} controls playsInline />
@@ -14,11 +15,82 @@ function Media({ p, vurl, className }) {
 
 const Av = ({ name }) => <span className="sim-av">{(name || '?').replace('@', '').slice(0, 1).toUpperCase()}</span>
 
+/**
+ * La canción de Instagram no viene dentro del video (Instagram la agrega al publicar): aquí suena su muestra aparte.
+ * Se puede escuchar sola y también acompaña al video cuando se reproduce.
+ */
+function Song({ music, video }) {
+  const audio = useRef(null)
+  const [url, setUrl] = useState(null)
+  const [playing, setPlaying] = useState(false)
+  const [error, setError] = useState(false)
+  // El enlace de la muestra caduca, así que se pide cada vez que se abre. Se pide antes del toque: el iPhone lo exige
+  const load = () => socialCall('audio-info', { audioId: music.id }).then((r) => r.track?.preview || null).catch(() => null)
+  useEffect(() => {
+    let alive = true
+    load().then((u) => { if (alive) setUrl(u) })
+    return () => { alive = false }
+  }, [music.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Al cerrar la vista previa o cambiar de red, la canción se detiene
+  useEffect(() => { const a = audio.current; return () => a.pause() }, [])
+
+  const level = (v, fallback) => Math.min(1, Math.max(0, (v ?? fallback) / 100))
+  const start = () => {
+    audio.current.volume = level(music.volume, 100)
+    return audio.current.play()
+  }
+  const toggle = async () => {
+    const a = audio.current
+    if (!a.paused) return a.pause()
+    setError(false)
+    try {
+      if (!url) {
+        const u = await load()
+        if (!u) throw new Error()
+        a.src = u
+        setUrl(u)
+      }
+      await start()
+    } catch { setError(true) }
+  }
+  useEffect(() => {
+    const v = video
+    if (!v || !url) return undefined
+    const play = () => {
+      v.volume = level(music.videoVolume, 100)
+      if (v.currentTime < audio.current.duration) audio.current.currentTime = v.currentTime
+      start().catch(() => {}) // si el teléfono no lo permite, queda el botón de la canción
+    }
+    const pause = () => audio.current?.pause()
+    const resume = () => { if (!v.paused) play() } // al adelantar o tras una carga, solo si el video está andando
+    const events = [['play', play], ['playing', resume], ['seeked', resume], ['pause', pause], ['waiting', pause]]
+    events.forEach(([name, fn]) => v.addEventListener(name, fn))
+    return () => events.forEach(([name, fn]) => v.removeEventListener(name, fn))
+  }, [video, url]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const name = [music.title, music.artist].filter(Boolean).join(' · ')
+  return (
+    <div className={'sim-song' + (playing ? ' on' : '')}>
+      <button type="button" onClick={toggle} aria-label={(playing ? t('Pausar') : t('Escuchar')) + ' ' + music.title}>{playing ? '⏸' : '▶'}</button>
+      <div>
+        <b>♫ {name}</b>
+        <small>{error ? t('No se puede escuchar esta pista desde la app.') : t('Muestra de la canción: Instagram la agrega al publicar.')}</small>
+      </div>
+      <audio ref={audio} src={url || undefined} preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+    </div>
+  )
+}
+
 function Instagram({ p, h, vurl, when }) {
+  const [video, setVideo] = useState(null)
+  // El video llega después de la captura: la referencia cambia con él para volver a buscarlo
+  const holder = useCallback((el) => { if (el) setVideo(el.querySelector('video')) }, [vurl])
   return (
     <div className="sim sim-ig">
       <div className="sim-head"><Av name={h} /><b>{h.replace('@', '')}</b><span className="sim-dots">•••</span></div>
-      <Media p={p} vurl={vurl} className="sim-media sq" />
+      <div ref={holder}><Media p={p} vurl={vurl} className="sim-media sq" /></div>
+      {p.igMusic && <Song music={p.igMusic} video={video} />}
       <div className="sim-acts"><span>♡</span><span>💬</span><span>➤</span><span className="r">🔖</span></div>
       <div className="sim-body"><b>{h.replace('@', '')}</b> {p.caption}</div>
       <small className="sim-time">{when}</small>
@@ -211,7 +283,16 @@ export default function PostPreview({ p, onClose, actions }) {
           {tab === 'email' && <Email {...props} prov={prov} />}
         </div>
         {r && <small className="muted">{r.ok ? '✅' : '❌'} {r.demo ? t('modo demo') : ''}{r.error ? ' ' + r.error : ''}</small>}
-        <small className="muted">{p.num && <><span className="post-num">#{p.num}</span> </>}{p.author && <>👤 {p.author.name} · </>}{t('Simulación de cómo se ve la publicación')}</small>
+        <small className="muted pv-by">
+          {p.num && <span className="post-num">#{p.num}</span>}
+          {p.author && (
+            <span className="pv-author" title={p.author.email}>
+              <Avatar session={{ name: p.author.name || '?', picture: p.author.picture || (session?.email === p.author.email ? session.picture : null) }} mode="photo" size={22} />
+              {p.author.name} ·
+            </span>
+          )}
+          <span>{t('Simulación de cómo se ve la publicación')}</span>
+        </small>
         {actions && <div className="row">{actions(close)}</div>}
         {zoom && <ImageZoom src={zoom} onClose={() => setZoom(null)} />}
       </div>
