@@ -1340,5 +1340,14 @@ const EN = {
   '🎵 Canción cambiada por «{m}».': '🎵 Song changed to “{m}”.',
   'Cambiar': 'Change',
   'Cambiar música': 'Change music',
+  'Las historias solo se publican en Instagram, y esta publicación no la incluye.': 'Stories are only published on Instagram, and this post does not include it.',
+  'El video dura más de {n} segundos: Instagram no lo admite en historias.': 'The video is longer than {n} seconds: Instagram does not accept it in stories.',
+  'Subir también a las historias de Instagram': 'Also share to Instagram stories',
+  'Sale a la misma hora que la publicación. Las historias no llevan texto ni música de Instagram.': 'It goes out at the same time as the post. Stories have no caption or Instagram music.',
+  'También en historias': 'Also in stories',
+  'También en historias de Instagram': 'Also in Instagram stories',
+  'Historia': 'Story',
+  'Quitar de las historias': 'Remove from stories',
+  'Aplicar todos': 'Apply all',
 }
 export default EN

@@ -24,6 +24,24 @@ export function formatsFor(platform, formats) {
   return [feed || formats[0]]
 }
 
+/** Instagram admite videos de hasta 60 s en las historias. */
+export const STORY_MAX_SECONDS = 60
+
+/**
+ * Envíos de una publicación a una red. `post.story` manda solo en Instagram: true agrega la historia además del
+ * post o Reel, false la quita, y sin valor se respetan los formatos del diseño.
+ */
+export function postTargets(post, platform) {
+  const base = post.mediaType === 'video' || !post.design ? [post.format] : formatsFor(platform, designFormats(post.design))
+  if (platform !== 'instagram') return base
+  if (post.story === true) return base.includes('ig-story') ? base : [...base, 'ig-story']
+  const feed = base.filter((f) => f !== 'ig-story')
+  return post.story === false && feed.length ? feed : base
+}
+
+/** ¿Sale en las historias de Instagram? */
+export const hasStory = (post) => !!post.platforms?.includes('instagram') && postTargets(post, 'instagram').includes('ig-story')
+
 // kind: 'user' (@usuario), 'phone' (número con código de país), 'email' (proveedor + dirección)
 export const PLATFORMS = {
   instagram: { id: 'instagram', name: 'Instagram', color: '#e1306c', limit: 2200, maxTags: 30, kind: 'user', ico: 'IG' },

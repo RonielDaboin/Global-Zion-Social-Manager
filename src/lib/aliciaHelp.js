@@ -1,5 +1,5 @@
 // Lo que Alicia puede ver de la app y cómo se aplican los cambios que propone. Aquí no se publica ni se borra nada.
-import { PLATFORMS } from './formats.js'
+import { PLATFORMS, STORY_MAX_SECONDS, hasStory } from './formats.js'
 import { composeCaption, normalizeTags, initialSheet, withContact } from './postSheet.js'
 import { dayString, timeString, slotTime, isPast } from './aliciaPlan.js'
 import { scheduledInMonth } from './plans.js'
@@ -10,7 +10,7 @@ export const editorBridge = { current: null }
 
 /** Estados en los que se puede cambiar una publicación guardada. */
 export const EDITABLE = ['draft', 'scheduled', 'failed']
-const MAX_PENDING = 15
+const MAX_PENDING = 25 // una semana con varias publicaciones al día tiene que caber entera
 const MAX_PUBLISHED = 6
 
 export const toWhen = (ts) => `${dayString(new Date(ts))}T${timeString(new Date(ts))}`
@@ -26,7 +26,10 @@ export function appContext({ page, posts, accounts, editor, onScreen = [], numbe
   const pinned = (p) => shown.has(p.id) || numbers.includes(p.num)
   // Primero las que se están nombrando o viendo; el resto completa el cupo
   const pickSome = (list, max) => [...list.filter(pinned), ...list.filter((p) => !pinned(p))].slice(0, max)
-  const pending = pickSome(posts.filter((p) => p.status !== 'published' && p.id !== editor?.id).sort(byDate), MAX_PENDING)
+  // Las programadas van antes que los borradores: por antiguas que sean, son las que están por salir
+  const queued = (p) => (p.status === 'scheduled' ? 1 : 0)
+  const waiting = posts.filter((p) => p.status !== 'published' && p.id !== editor?.id)
+  const pending = pickSome(waiting.sort((a, b) => queued(b) - queued(a) || byDate(a, b)), MAX_PENDING)
   const published = pickSome(posts.filter((p) => p.status === 'published').sort((a, b) => (b.publishedAt || 0) - (a.publishedAt || 0)), MAX_PUBLISHED)
   const refs = {}
   const list = [...pending, ...published].map((p, i) => {
@@ -38,18 +41,25 @@ export function appContext({ page, posts, accounts, editor, onScreen = [], numbe
     // De lo ya publicado no se puede cambiar nada: basta con el comienzo
     const short = p.status === 'published'
     return {
-      ref, numero: p.num || null, enPantalla: shown.has(p.id), status: p.status, type: p.mediaType === 'video' ? 'video' : 'image', when: at ? toWhen(at) : '', networks: p.platforms,
+      ref, numero: p.num || null, enPantalla: shown.has(p.id), status: p.status, type: p.mediaType === 'video' ? 'video' : 'image', when: at ? toWhen(at) : '', networks: p.platforms, historia: hasStory(p),
       title: sheet.title, description: short ? sheet.description.slice(0, 160) : sheet.description, tags: sheet.tags, errors,
     }
   })
   const connected = Object.keys(accounts).map((id) => id + (accounts[id].real ? '' : ' (demo)'))
   const open = editor ? { ...editor, id: undefined, numero: posts.find((p) => p.id === editor.id)?.num || null } : null
-  return { refs, context: { page, connected, posts: list, editor: open } }
+  return { refs, context: { page, connected, editor: open, posts: list } } // si hay que recortar, que no sea el editor
+}
+
+/** Por qué no puede salir en historias, o null si puede. */
+export function storyError({ platforms, mediaType, seconds }) {
+  if (!platforms.includes('instagram')) return t('Las historias solo se publican en Instagram, y esta publicación no la incluye.')
+  if (mediaType === 'video' && seconds > STORY_MAX_SECONDS + 0.5) return t('El video dura más de {n} segundos: Instagram no lo admite en historias.', { n: STORY_MAX_SECONDS })
+  return null
 }
 
 /**
  * Calcula cómo queda una publicación con los cambios pedidos (los campos vacíos no se tocan).
- * `base`: { sheet, platforms, when: 'AAAA-MM-DDTHH:MM', mediaType }. Devuelve { next } o { error }.
+ * `base`: { sheet, platforms, when: 'AAAA-MM-DDTHH:MM', mediaType, story, seconds }. Devuelve { next } o { error }.
  */
 export function planEdit(base, values, access) {
   const sheet = { ...base.sheet }
@@ -69,18 +79,24 @@ export function planEdit(base, values, access) {
     if (isPast(date, time)) return { error: t('Esa hora ya pasó: cámbiala para poder programarla.') }
     when = `${date}T${time}`
   }
+  let story = base.story
+  if (values.story === 'on' || values.story === 'off') {
+    story = values.story === 'on'
+    const error = story ? storyError({ platforms, mediaType: base.mediaType, seconds: base.seconds }) : null
+    if (error) return { error }
+  }
   const maxLen = Math.min(...(platforms.length ? platforms : ['instagram']).map((p) => PLATFORMS[p].limit))
   if (composeCaption(sheet).length > maxLen) return { error: t('El texto supera el límite de {n} caracteres', { n: maxLen }) }
-  return { next: { sheet, platforms, when } }
+  return { next: { sheet, platforms, when, story } }
 }
 
 /** Aplica los cambios a una publicación guardada. Devuelve { post } o { error }. */
 export function editSavedPost(post, values, { access, accounts, posts }) {
   if (!EDITABLE.includes(post.status)) return { error: t('Esa publicación ya no se puede cambiar.') }
   const scheduledAt = post.scheduledAt || Date.now() + 3600e3
-  const r = planEdit({ sheet: initialSheet(post.sheet, post.caption), platforms: post.platforms, when: toWhen(scheduledAt), mediaType: post.mediaType }, values, access)
+  const r = planEdit({ sheet: initialSheet(post.sheet, post.caption), platforms: post.platforms, when: toWhen(scheduledAt), mediaType: post.mediaType, story: post.story, seconds: post.video?.duration }, values, access)
   if (r.error) return r
-  const { sheet, platforms, when } = r.next
+  const { sheet, platforms, when, story } = r.next
   const moved = !!(values.date || values.time)
   const at = moved ? new Date(when).getTime() : post.scheduledAt
   if (post.status === 'scheduled') {
@@ -88,5 +104,5 @@ export function editSavedPost(post, values, { access, accounts, posts }) {
     if (missing.length) return { error: t('Conecta primero: {p}', { p: missing.map((p) => PLATFORMS[p].name).join(', ') }) }
     if (moved && scheduledInMonth(posts, at, post.id) >= access.limits.scheduledPerMonth) return { error: t('Tu plan no permite programar más publicaciones ese mes.') }
   }
-  return { post: { ...post, sheet, caption: composeCaption(sheet), platforms, scheduledAt: at } }
+  return { post: { ...post, sheet, caption: composeCaption(sheet), platforms, scheduledAt: at, story } }
 }

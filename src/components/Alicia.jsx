@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../lib/store.jsx'
-import { PLATFORMS, uid } from '../lib/formats.js'
+import { PLATFORMS, hasStory, uid } from '../lib/formats.js'
 import { askAlicia, createPost, pickIgMusic } from '../lib/aliciaCreate.js'
 import { WhenPopover } from './WhenPicker.jsx'
 import { calendarLines, cleanItems, fillTimes, isPast, networksFor, slotTime, soonTime, dayString, timeString } from '../lib/aliciaPlan.js'
@@ -12,7 +12,7 @@ import { fetchContent } from '../lib/content.js'
 import { contentUse } from '../lib/contentDraft.js'
 import { ANGLES } from '../lib/brand.js'
 import { aiTextUsed, aiTextBump, scheduledInMonth } from '../lib/plans.js'
-import { appContext, editorBridge, planEdit, editSavedPost, toWhen, EDITABLE } from '../lib/aliciaHelp.js'
+import { appContext, editorBridge, planEdit, editSavedPost, storyError, toWhen, EDITABLE } from '../lib/aliciaHelp.js'
 import { composeCaption, sheetFromCaption, initialSheet } from '../lib/postSheet.js'
 import { canQuickEdit } from '../lib/designInfo.js'
 import { numbersIn, namedNumber } from '../lib/postNumbers.js'
@@ -199,8 +199,10 @@ function Item({ it, post, videos, busy, working, onChange, onReschedule, onRemov
             ? <VideoPick videos={videos} value={it.contentId} disabled={busy} onChange={(contentId) => onChange({ contentId })} />
             : <p className="ali-warn">⚠️ {t('No hay videos libres. Sube uno en la sección Contenido.')}</p>)}
           <label className="ali-check"><input type="checkbox" checked={!!it.music} disabled={busy} onChange={(e) => onChange({ music: e.target.checked })} /> 🎵 {it.type === 'video' ? t('Con música de Instagram') : t('Con música: en Instagram sale como Reel')}</label>
+          <label className="ali-check"><input type="checkbox" checked={!!it.story} disabled={busy || !it.platforms.includes('instagram')} onChange={(e) => onChange({ story: e.target.checked })} /> 📲 {t('También en historias de Instagram')}</label>
         </>
       )}
+      {post && hasStory(post) && <p className="ali-song">📲 {t('También en historias')}</p>}
       {post?.igMusic && <p className="ali-song">🎵 {[post.igMusic.title, post.igMusic.artist].filter(Boolean).join(' · ')}</p>}
       {post && <p className="ali-cap">{post.caption}</p>}
       {it.error && <p className="ali-warn">❌ {it.error}</p>}
@@ -232,6 +234,7 @@ function Change({ ed, post, busy, onApply, onUndo, onRemove }) {
       </div>
       <dl>
         {v.rebuild && <div><dt>{t('Acción')}</dt><dd>{t('Reconstruir la imagen')}</dd></div>}
+        {(v.story === 'on' || v.story === 'off') && <div><dt>{t('Historia')}</dt><dd>{v.story === 'on' ? t('Subir también a las historias de Instagram') : t('Quitar de las historias')}</dd></div>}
         {v.send && <div><dt>{t('Acción')}</dt><dd>{v.send === 'now' ? t('Publicar ahora') : t('Programar')}</dd></div>}
         {FIELDS.filter(([k]) => v[k]).map(([k, label]) => <div key={k}><dt>{t(label)}</dt><dd>{v[k]}</dd></div>)}
         {v.networks.length > 0 && <div><dt>{t('Redes')}</dt><dd>{v.networks.map((p) => PLATFORMS[p]?.name || p).join(', ')}</dd></div>}
@@ -363,14 +366,14 @@ export default function Alicia({ page, onEdit }) {
         message, history, topics: TOPICS, freeVideos: free?.length || 0,
         calendar: calendarLines(new Date(), getLang()), now: new Date().toString().slice(0, 21),
         // En modo autoritario solo se actúa sobre lo que se pide ahora: un plan viejo sin crear no se lanza solo
-        plan: auto ? [] : pending.map(({ type, date, time, topic, asked, music, musicQuery }) => ({ type, date, time, topic, networks: asked || [], music: !!music, musicQuery: musicQuery || '' })),
+        plan: auto ? [] : pending.map(({ type, date, time, topic, asked, story, music, musicQuery }) => ({ type, date, time, topic, networks: asked || [], story: !!story, music: !!music, musicQuery: musicQuery || '' })),
       })
       aiTextBump(session.id)
       const clean = r.action === 'plan' ? cleanItems(r.items) : []
       const proposed = (r.action === 'edit' ? r.edits || [] : []).map(({ target, ...values }) => ({
         key: uid(), target: target === 'editor' ? (editor ? 'editor' : null) : refs[target], editorId: editor?.id,
         // Una versión nueva siempre la elige el usuario: nunca se publica ni se programa junto con ella
-        values: { ...values, networks: values.networks || [], ...(values.rebuild ? { title: '', description: '', tags: '', date: '', time: '', networks: [], send: '', request: message } : {}) },
+        values: { ...values, networks: values.networks || [], ...(values.rebuild ? { title: '', description: '', tags: '', date: '', time: '', networks: [], send: '', story: '', request: message } : {}) },
       })).filter((e) => e.target)
       // Si el usuario nombró una por su número («la publicación 3»), manda ese número aunque la IA haya elegido otra
       const num = namedNumber(message)
@@ -508,13 +511,15 @@ export default function Alicia({ page, onEdit }) {
         }
         const id = uid()
         const made = await createPost({ type: it.type, id, topic: it.topic, platforms: it.platforms, scheduledAt: slotTime(it.date, it.time), content, withPhoto, onStep })
-        const post = igMusic ? { ...made, igMusic } : made
+        const noStory = it.story ? storyError({ platforms: it.platforms, mediaType: made.mediaType, seconds: made.video?.duration }) : null
+        const post = { ...made, ...(igMusic ? { igMusic } : {}), ...(it.story && !noStory ? { story: true } : {}) }
         if (stop.current === 'unmounted') return
         const saved = savePost(post)
         postsRef.current = [saved, ...postsRef.current] // para que el siguiente video no repita este
         aiTextBump(session.id)
         patch(it.key, { postId: saved.id })
         numbered.push('#' + saved.num)
+        if (noStory) say('err', `#${saved.num} · ${noStory}`)
         done++
         // Si se pulsó «Detener», lo ya creado queda como borrador
         if (mode && !stop.current) {
@@ -605,7 +610,7 @@ export default function Alicia({ page, onEdit }) {
     const key = `gz_wip_${session.id}_${post.id}`
     try {
       const wip = JSON.parse(localStorage.getItem(key))
-      if (wip) localStorage.setItem(key, JSON.stringify({ ...wip, sheet: post.sheet, caption: post.caption, platforms: post.platforms, ...(post.scheduledAt ? { when: toWhen(post.scheduledAt) } : {}), ...extra }))
+      if (wip) localStorage.setItem(key, JSON.stringify({ ...wip, sheet: post.sheet, caption: post.caption, platforms: post.platforms, story: post.story ?? null, ...(post.scheduledAt ? { when: toWhen(post.scheduledAt) } : {}), ...extra }))
     } catch { /* ignore */ }
   }
   /** Publica o programa una publicación que ya existe (la del editor o una guardada). */
@@ -616,13 +621,13 @@ export default function Alicia({ page, onEdit }) {
     sending.current.add(lock)
     try {
       const content = { ...ed.values, date: '', time: '' } // la hora se resuelve al programar, con su plan B
-      const changes = content.title || content.description || content.tags || content.networks.length
+      const changes = content.title || content.description || content.tags || content.networks.length || content.story === 'on' || content.story === 'off'
       let post, close, planned
       const live = editorFor(ed)
       if (live) {
         planned = live.when
         if (changes) {
-          const r = planEdit({ sheet: live.sheet, platforms: live.platforms, when: live.when, mediaType: live.mediaType }, content, access)
+          const r = planEdit({ sheet: live.sheet, platforms: live.platforms, when: live.when, mediaType: live.mediaType, story: live.story, seconds: live.seconds }, content, access)
           if (r.error) throw new Error(r.error)
           editorBridge.current.apply(r.next)
           await new Promise((res) => setTimeout(res, 250)) // el editor termina de actualizarse
@@ -709,10 +714,10 @@ export default function Alicia({ page, onEdit }) {
     if (ed.values.send) return sendPost(ed)
     const live = editorFor(ed)
     if (live) {
-      const r = planEdit({ sheet: live.sheet, platforms: live.platforms, when: live.when, mediaType: live.mediaType }, ed.values, access)
+      const r = planEdit({ sheet: live.sheet, platforms: live.platforms, when: live.when, mediaType: live.mediaType, story: live.story, seconds: live.seconds }, ed.values, access)
       if (r.error) return markEdit(ed.key, { error: r.error })
       editorBridge.current.apply(r.next)
-      markEdit(ed.key, { error: null, inEditor: true, before: { sheet: live.sheet, platforms: live.platforms, when: live.when } })
+      markEdit(ed.key, { error: null, inEditor: true, before: { sheet: live.sheet, platforms: live.platforms, when: live.when, story: live.story } })
       // En el teléfono el panel tapa el editor: se cierra para que se vea el cambio
       if (window.matchMedia('(max-width: 600px)').matches) { setOpen(false); notify(t('Cambios aplicados en el editor ✨')) }
       return undefined
@@ -724,8 +729,9 @@ export default function Alicia({ page, onEdit }) {
     if (r.error) return markEdit(ed.key, { error: r.error })
     savePost(r.post)
     patchWip(r.post)
-    const { sheet, caption, platforms, scheduledAt } = post
-    return markEdit(ed.key, { error: null, inEditor: false, before: { sheet: initialSheet(sheet, caption), caption, platforms, scheduledAt } })
+    postsRef.current = postsRef.current.map((p) => (p.id === r.post.id ? r.post : p))
+    const { sheet, caption, platforms, scheduledAt, story } = post
+    return markEdit(ed.key, { error: null, inEditor: false, before: { sheet: initialSheet(sheet, caption), caption, platforms, scheduledAt, story } })
   }
   const undo = (ed) => {
     if (ed.inEditor) {
@@ -742,6 +748,9 @@ export default function Alicia({ page, onEdit }) {
     }
     return markEdit(ed.key, { error: null, before: null })
   }
+
+  // Los cambios que no publican ni reconstruyen se pueden aplicar juntos («a todas las de la semana»)
+  const batch = edits.filter((e) => !e.before && !e.sent && !e.values.send && !e.values.rebuild && e.target !== 'editor')
 
   const clear = () => { setMsgs([]); setItems([]); setEdits([]); setDraft(''); setVideos(null) } // lo programado se sigue vigilando
 
@@ -819,6 +828,7 @@ export default function Alicia({ page, onEdit }) {
           {edits.length > 0 && (
             <div className="ali-plan">
               <ListHead label={t('Cambios propuestos')} count={edits.length} folded={folded.edits} onToggle={() => fold('edits')} />
+              {batch.length > 1 && !folded.edits && <button type="button" className="btn primary sm" disabled={busy} onClick={() => batch.forEach(apply)}>✨ {t('Aplicar todos')} ({batch.length})</button>}
               <ul hidden={folded.edits}>
                 {edits.map((ed) => (
                   <Change key={ed.key} ed={ed} post={ed.target === 'editor' ? null : posts.find((p) => p.id === ed.target)} busy={busy}

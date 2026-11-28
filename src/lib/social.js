@@ -7,9 +7,9 @@
  */
 import { t, getLang } from './i18n.jsx'
 import { loadVideo, videoBytes } from './mediaStore.js'
-import { designFormats, formatsFor, getFormat } from './formats.js'
+import { designFormats, getFormat, postTargets } from './formats.js'
 import { renderToDataURL } from './render.js'
-import { makePhotoReel } from './photoReel.js'
+import { makePhotoReel, reelFrame } from './photoReel.js'
 import { supabase } from './supabase.js'
 import { workspaceId } from './workspace.js'
 import { logAI, isLimitMsg } from './aiUsage.js'
@@ -42,7 +42,6 @@ function withTimeout(promise, ms, message, network = false) {
 const NET_ERROR = /failed to send a request|relay error|non-2xx/i // fallos guardados antes de marcarse como `unconfirmed`
 const unsure = (r) => Boolean(r && !r.ok && (r.unconfirmed || NET_ERROR.test(r.error || '')))
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms))
-const targetsFor = (post, platform) => (post.mediaType === 'video' || !post.design ? [post.format] : formatsFor(platform, designFormats(post.design)))
 const jobStatus = (post, platform, format) => withTimeout(socialCall('publish-status', { postId: post.id, platform, format }), 15000, 'timeout', true)
 
 /** Busca la publicación en el perfil de Instagram (las historias no aparecen en esa lista). */
@@ -92,7 +91,7 @@ export async function reconcilePost(post) {
   for (const p of post.platforms || []) {
     const prev = results[p]
     if (prev?.ok || (post.status === 'failed' && post.results && !needsCheck(prev))) continue
-    const targets = targetsFor(post, p)
+    const targets = postTargets(post, p)
     const done = [...(prev?.done || [])]
     let main = null
     for (const fid of targets) {
@@ -203,11 +202,13 @@ export async function publishPost(post, accounts, { onWaiting } = {}) {
   const media = {} // se sube una sola vez por publicación (video) o por formato (imagen)
   const isVideo = post.mediaType === 'video'
   const videoPaths = [] // copias temporales del video en Storage: se borran al terminar para no llenar el almacenamiento
-  const fmts = isVideo || !post.design ? [post.format] : designFormats(post.design)
   const imageUrl = async (fid) => {
     if (media[fid]) return media[fid]
+    // La historia agregada aparte es el post completo centrado en 9:16: así no se desarma la composición
+    const framed = fid === 'ig-story' && fid !== post.format && !(post.design && designFormats(post.design).includes(fid))
     // la imagen guardada corresponde al formato visible; los demás se renderizan desde el mismo diseño
-    const src = fid === post.format || !post.design ? post.image : await renderToDataURL({ ...post.design, format: fid })
+    const src = framed ? (await reelFrame(post.image)).toDataURL('image/jpeg', 0.92)
+      : fid === post.format || !post.design ? post.image : await renderToDataURL({ ...post.design, format: fid })
     return (media[fid] = await uploadMedia(post, 'image', src, '-' + fid))
   }
   // Foto con música: Instagram solo admite música en Reels, así que ahí la imagen sale convertida en video
@@ -225,7 +226,7 @@ export async function publishPost(post, accounts, { onWaiting } = {}) {
       results[p] = { ok: true, demo: true }
       continue
     }
-    const targets = isVideo ? [post.format] : formatsFor(p, fmts)
+    const targets = postTargets(post, p)
     const done = [...(post.results?.[p]?.done || [])] // formatos ya publicados en un intento anterior: no se repiten
     const errors = []
     let main = null, unconfirmed = false
@@ -251,7 +252,7 @@ export async function publishPost(post, accounts, { onWaiting } = {}) {
         let r
         try {
           r = await withTimeout(socialCall('publish', {
-            platform: p, postId: post.id, caption: post.caption, subject: post.subject, recipients: post.recipients,
+            platform: p, postId: post.id, caption: fid === 'ig-story' ? '' : post.caption, subject: post.subject, recipients: post.recipients,
             mediaType: reel ? 'video' : post.mediaType || 'photo', format: fid, ...m,
           }), PUBLISH_MS, 'timeout', true)
         } catch (e) {

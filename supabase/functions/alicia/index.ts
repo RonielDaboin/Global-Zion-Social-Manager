@@ -23,6 +23,7 @@ const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-fl
 const MODEL = Deno.env.get('GEMINI_MODEL') || MODELS[0]
 const ORDER = [MODEL, ...MODELS.filter((x) => x !== MODEL)]
 const MAX_ITEMS = 10
+const MAX_EDITS = 25 // «a todas las de la semana» puede ser una lista larga
 const NETWORKS = ['instagram', 'facebook', 'tiktok', 'twitter', 'linkedin', 'youtube']
 
 const line = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
@@ -70,12 +71,15 @@ Deno.serve(async (req) => {
     `- "publish": "now" SOLO si el pedido dice claramente publicar de inmediato (ya, ahora, al tiro); "draft" si pide solo crear, dejar en borrador o no programar; en cualquier otro caso "schedule". Con "now", usa la fecha de hoy y la hora actual.`,
     `- "music": true solo si pide música (vale para videos e imágenes). "musicQuery": canción, artista o estilo que pida; si no especifica, "". Una imagen con música sale en Instagram como un Reel de 15 segundos (Instagram no permite música en posts de foto desde una app): avísalo en "reply" en pocas palabras.`,
     `- "action": "plan" si el pedido crea publicaciones nuevas o cambia el plan sin crear; "edit" si pide cambiar, publicar o programar la publicación del editor o una ya guardada; "chat" si es una pregunta, una revisión, un consejo, un saludo, algo que no puedes hacer o falta un dato imprescindible (pregunta en "reply"). "items" va vacío salvo con "plan", y "edits" vacío salvo con "edit".`,
-    `- Con "edit", "edits" lleva un elemento por publicación (máximo ${MAX_ITEMS}). "target": "editor" para la del editor, o la "ref" de una guardada (solo con status draft, scheduled o failed). Si no queda claro cuál, usa la del editor si existe; si no, pregunta con "chat". Rellena SOLO los campos que cambian; los demás van como "" (o lista vacía). "description" es el texto completo nuevo, con sus saltos de línea, emojis acordes y las líneas de WhatsApp y web que ya tenga. "tags" son hashtags separados por espacios. Respeta el límite de caracteres ("maxLen") y no inventes ofertas, precios ni datos.`,
+    `- Con "edit", "edits" lleva un elemento por publicación (máximo ${MAX_EDITS}; si son más, dilo en "reply"). "target": "editor" para la del editor, o la "ref" de una guardada (solo con status draft, scheduled o failed). Si no queda claro cuál, usa la del editor si existe; si no, pregunta con "chat". Rellena SOLO los campos que cambian; los demás van como "" (o lista vacía). "description" es el texto completo nuevo, con sus saltos de línea, emojis acordes y las líneas de WhatsApp y web que ya tenga. "tags" son hashtags separados por espacios. Respeta el límite de caracteres ("maxLen") y no inventes ofertas, precios ni datos.`,
     `- PUBLICAR O PROGRAMAR lo que ya existe (en el editor o en "posts" con status draft, scheduled o failed): usa "edit" con "send": "now" si pide publicarlo (ya, ahora, al tiro, hoy sin hora) o "schedule" si pide programarlo o publicarlo a una hora (pon "date" y "time"; "en 10 minutos" se calcula desde ahora). "send" es "none" en cualquier otro caso: nunca publiques por una revisión, una pregunta o un cambio de texto. Nunca respondas que no puedes publicar ni mandes a pulsar el botón de publicar de la app, y no crees de nuevo con "plan" algo que ya existe. Si no queda claro cuál publicar, pregunta con "chat" (aun en modo autoritario: publicar la equivocada no se puede deshacer). La app publica al momento y, si no puede, la programa para unos minutos después y lo avisa.`,
+    `- HISTORIAS: la app SÍ publica historias (stories) de Instagram además del post o Reel, con la misma imagen o video y a la misma hora. Nunca digas que solo se manejan posts. En "posts" y "editor", "historia" indica si ya la tiene. Las historias no llevan texto ni música de Instagram, no se admite un video de más de 60 segundos y solo existen en Instagram (no en las otras redes).`,
+    `- Si pide agregar o quitar la historia en publicaciones que ya existen, usa "edit" con "story": "on" u "off", los demás campos vacíos y "send": "none" (las programadas siguen programadas). "story" es "none" cuando no se pide cambiarla. Si pide varias («todas las de esta semana», «revisa que todas salgan en historia»), pon un elemento por CADA publicación de "posts" que cumpla: status draft, scheduled o failed, "networks" con instagram, fecha "when" dentro de lo pedido y "historia" distinta de lo que quiere. «Esta semana entrante» o «la próxima semana» es de lunes a domingo de la semana siguiente. En "reply" di cuáles cambian (por #número), cuáles ya la tenían y cuáles no se pueden (ya publicadas o sin Instagram). Si ninguna necesita cambios, usa "chat" y dilo.`,
     `- NÚMEROS: cada publicación guardada tiene un "numero" fijo que el usuario ve en pantalla (#3), y su "ref" sale de él ("p3"). Si dice «la 3», «#3», «publicación 3» o «la número 3», es la de "numero": 3 (si es la del editor, "target": "editor"); no la confundas con su posición en la lista. «La primera», «la segunda» o «la última» se refieren a las de "enPantalla": true, ordenadas por número. Si no existe ese número, dilo con "chat". En "reply" nombra las publicaciones como #número, nunca por su "ref".`,
     `- RECONSTRUIR: si pide reconstruir, rehacer, rediseñar o hacer otra versión de una publicación de imagen que ya existe (o cambiar su diseño, colores o formato), usa "edit" con "rebuild": true y los demás campos vacíos ("send": "none"). La app genera la versión nueva con ese pedido y el usuario elige si la guarda: no digas que ya está cambiada. Si no queda claro cuál, pregunta con "chat". En cualquier otro caso "rebuild" es false.`,
     `- Fuera de "rebuild" no puedes cambiar la imagen; tampoco el video, ni borrar: explica qué botón usar. Al revisar, di en concreto qué está bien y qué mejorarías (texto, ortografía, hashtags, redes, hora, imagen) y avisa de lo que falte (cuentas sin conectar, texto vacío o demasiado largo). Si una publicación falló, explica su error en palabras sencillas y cómo resolverlo.`,
     `- Con "plan", "items" es el plan COMPLETO que debe quedar (máximo ${MAX_ITEMS}). Si ajusta el plan actual, conserva igual lo que no pida cambiar. Si pide algo nuevo y distinto, reemplázalo.`,
+    `- En "items", "story": true solo si pide que además salgan en historias (o ya estaba en el plan actual). Una publicación con historia es UN solo elemento, no dos.`,
     `- "type": "image" o "video". Los videos no se generan desde cero: la app usa videos ya subidos a Contenido. Si pide más videos de los disponibles, inclúyelos igual y avísalo en "reply".`,
     `- "date": un día de la semana significa el próximo que venga en el calendario. "Hoy" y "mañana" según la fecha actual.`,
     `- Si nombra varios días y una cantidad total (ej. «2 imágenes y 1 video lunes y martes»), reparte el total entre esos días de forma equilibrada, mezclando los tipos. Si dice «por día» o «cada día», esa cantidad va en cada día. Si no indica días, usa un día distinto para cada publicación desde mañana.`,
@@ -104,7 +108,7 @@ Deno.serve(async (req) => {
             publish: { type: 'STRING', enum: ['draft', 'schedule', 'now'] },
             edits: {
               type: 'ARRAY',
-              maxItems: MAX_ITEMS,
+              maxItems: MAX_EDITS,
               items: {
                 type: 'OBJECT',
                 properties: {
@@ -117,8 +121,9 @@ Deno.serve(async (req) => {
                   networks: { type: 'ARRAY', items: { type: 'STRING' } },
                   send: { type: 'STRING', enum: ['none', 'now', 'schedule'] },
                   rebuild: { type: 'BOOLEAN' },
+                  story: { type: 'STRING', enum: ['none', 'on', 'off'] },
                 },
-                required: ['target', 'title', 'description', 'tags', 'date', 'time', 'networks', 'send', 'rebuild'],
+                required: ['target', 'title', 'description', 'tags', 'date', 'time', 'networks', 'send', 'rebuild', 'story'],
               },
             },
             reply: { type: 'STRING' },
@@ -133,10 +138,11 @@ Deno.serve(async (req) => {
                   time: { type: 'STRING' },
                   topic: { type: 'STRING' },
                   networks: { type: 'ARRAY', items: { type: 'STRING' } },
+                  story: { type: 'BOOLEAN' },
                   music: { type: 'BOOLEAN' },
                   musicQuery: { type: 'STRING' },
                 },
-                required: ['type', 'date', 'time', 'topic', 'networks', 'music', 'musicQuery'],
+                required: ['type', 'date', 'time', 'topic', 'networks', 'story', 'music', 'musicQuery'],
               },
             },
           },
@@ -178,21 +184,23 @@ Deno.serve(async (req) => {
     time: line(x?.time, 5),
     topic: line(x?.topic, 160),
     networks: (Array.isArray(x?.networks) ? x.networks : []).map(String).filter((n: string) => NETWORKS.includes(n)),
+    story: x?.story === true,
     music: x?.music === true,
     musicQuery: line(x?.musicQuery, 100),
   }))
   const text = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max)
-  const edits = (Array.isArray(out.edits) ? out.edits : []).slice(0, MAX_ITEMS).map((x) => ({
+  const edits = (Array.isArray(out.edits) ? out.edits : []).slice(0, MAX_EDITS).map((x) => ({
     target: line(x?.target, 10),
     send: x?.send === 'now' || x?.send === 'schedule' ? x.send : '',
     rebuild: x?.rebuild === true,
+    story: x?.story === 'on' || x?.story === 'off' ? x.story : '',
     title: line(x?.title, 200),
     description: text(x?.description, 5000),
     tags: line(x?.tags, 600),
     date: line(x?.date, 10),
     time: line(x?.time, 5),
     networks: (Array.isArray(x?.networks) ? x.networks : []).map(String).filter((n: string) => NETWORKS.includes(n)),
-  })).filter((x) => x.target && (x.rebuild || x.send || x.title || x.description || x.tags || x.date || x.time || x.networks.length))
+  })).filter((x) => x.target && (x.rebuild || x.send || x.story || x.title || x.description || x.tags || x.date || x.time || x.networks.length))
   if (!reply && !items.length && !edits.length) return json({ error: 'Gemini no devolvió una respuesta (puede haber bloqueado el contenido)' }, 502)
   const action = out.action === 'plan' && items.length ? 'plan' : out.action === 'edit' && edits.length ? 'edit' : 'chat'
   // Si la IA no lo deja claro, nunca se publica al instante

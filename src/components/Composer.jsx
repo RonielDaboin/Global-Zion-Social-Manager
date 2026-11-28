@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../lib/store.jsx'
-import { PLATFORMS, accountLabel, blankDesign, designFormats, getFormat, uid } from '../lib/formats.js'
+import { PLATFORMS, accountLabel, blankDesign, designFormats, getFormat, hasStory, uid } from '../lib/formats.js'
 import { renderToDataURL } from '../lib/render.js'
 import { generatePostSheetAI, shrinkImage, suggestHashtags } from '../lib/social.js'
 import { t, useLang } from '../lib/i18n.jsx'
@@ -19,7 +19,7 @@ import { Icon, PlatformBadge } from './ui.jsx'
 import { composeCaption, normalizeTags, initialSheet, sheetFromCaption, withContact, CONTACT_LENGTH } from '../lib/postSheet.js'
 import { planFor, aiTextUsed, aiTextBump, scheduledInMonth } from '../lib/plans.js'
 import { LockTag } from './Plans.jsx'
-import { editorBridge } from '../lib/aliciaHelp.js'
+import { editorBridge, storyError } from '../lib/aliciaHelp.js'
 import { readInfo } from '../lib/designInfo.js'
 
 const toLocalInput = (ts) => {
@@ -96,20 +96,22 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
   // En una imagen, la música la convierte en Reel al publicarla en Instagram: se activa a propósito
   const [photoReel, setPhotoReel] = useState(w ? !!w.photoReel : src.mediaType !== 'video' && !!src.igMusic)
   const toggleReel = () => { setPhotoReel((on) => !on); setIgMusic(null) }
+  // Historia de Instagram además del post o Reel; null = lo que digan los formatos del diseño
+  const [story, setStory] = useState(src.story ?? null)
   const [saveCopy, setSaveCopy] = useState(true) // descargar el video al ordenador al publicar/programar
   useEffect(() => { if (src.mediaType === 'video') loadVideo(src.id).then((b) => b && setVideoFile(b)) }, []) // eslint-disable-line
   // El archivo de video va a IndexedDB en cuanto se sube, para que también sobreviva a F5
   useEffect(() => { if (videoFile) saveVideo(id, videoFile).catch(() => {}) }, [videoFile, id])
 
   // Guardado automático del trabajo en curso (con pequeño retraso) + guardado final al salir o recargar
-  const snap = { id, contentId, sheet, editing, createdAt, design, caption, platforms, subject, recipients, when, tone, mediaType, video, igMusic, photoReel }
+  const snap = { id, contentId, sheet, editing, createdAt, design, caption, platforms, subject, recipients, when, tone, mediaType, video, igMusic, photoReel, story }
   const snapRef = useRef(snap); snapRef.current = snap
   const stopped = useRef(false)
   const flush = () => { if (!stopped.current) wipWrite(wipKey, snapRef.current) }
   useEffect(() => {
     const tm = setTimeout(flush, 500)
     return () => clearTimeout(tm)
-  }, [design, platforms, subject, recipients, when, tone, mediaType, video, sheet, igMusic, photoReel]) // eslint-disable-line
+  }, [design, platforms, subject, recipients, when, tone, mediaType, video, sheet, igMusic, photoReel, story]) // eslint-disable-line
   useEffect(() => {
     window.addEventListener('pagehide', flush)
     return () => { window.removeEventListener('pagehide', flush); flush() }
@@ -141,16 +143,19 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
   // Las stories no admiten música: hace falta al menos un formato de post
   const canReel = !isVideo && platforms.includes('instagram') && !!accounts.instagram?.real && fmts.some((f) => f !== 'ig-story')
   const reelOn = canReel && photoReel
+  const storyOn = hasStory({ mediaType, design, format: design.format, platforms, story: story ?? undefined })
+  const storyBlock = storyError({ platforms, mediaType, seconds: video?.duration })
 
   const build = async (status) => {
     const image = isVideo ? video.cover : await renderToDataURL(design)
     if (isVideo) await saveVideo(id, videoFile); else await deleteVideo(id)
-    return { id, contentId, sheet, caption, subject, recipients, platforms, mediaType, video: isVideo ? video : null, igMusic: isVideo || reelOn ? igMusic : null, format: design.format, design, image, status, scheduledAt: status === 'scheduled' ? new Date(when).getTime() : null, createdAt: createdAt || Date.now() }
+    return { id, contentId, sheet, caption, subject, recipients, platforms, mediaType, video: isVideo ? video : null, igMusic: isVideo || reelOn ? igMusic : null, format: design.format, design, story: story ?? undefined, image, status, scheduledAt: status === 'scheduled' ? new Date(when).getTime() : null, createdAt: createdAt || Date.now() }
   }
 
   const validate = (needPlatforms) => {
     if (isVideo && !videoFile) { notify(t('Sube un video para publicar.'), 'err'); return false }
     if (isVideo && video?.pending) { notify(t('Tienes cambios de video sin aplicar: pulsa “Aplicar” en el editor.'), 'err'); return false }
+    if (needPlatforms && storyOn && storyBlock) { notify(storyBlock, 'err'); return false }
     if (needPlatforms && reelOn && !igMusic) { notify(t('Elige la canción del Reel o apaga «Publicar como Reel con música».'), 'err'); return false }
     if (caption.length > maxLen) { notify(t('El texto supera el límite de {n} caracteres', { n: maxLen }), 'err'); return false }
     if (needPlatforms && hasEmail && !subject.trim()) { notify(t('El correo necesita un asunto'), 'err'); return false }
@@ -245,12 +250,12 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
   // Alicia ve lo que hay en el editor y puede cambiar el texto, las redes y la fecha (ver lib/aliciaHelp.js)
   const bridge = useRef({})
   bridge.current = {
-    snapshot: () => ({ id, mediaType, hasMedia: isVideo ? !!videoFile : true, sheet, platforms, when, maxLen }),
+    snapshot: () => ({ id, mediaType, hasMedia: isVideo ? !!videoFile : true, sheet, platforms, when, maxLen, story: story ?? undefined, historia: storyOn, seconds: video?.duration }),
     image: async () => {
       const url = isVideo ? video?.cover : await renderToDataURL(design, 'image/jpeg', 0.8, 768)
       return url ? shrinkImage(url) : null
     },
-    apply: (next) => { setSheet(next.sheet); setPlatforms(next.platforms); setWhen(next.when) },
+    apply: (next) => { setSheet(next.sheet); setPlatforms(next.platforms); setWhen(next.when); setStory(next.story ?? null) },
     design: () => ({ design, caption, platforms, mediaType }),
     applyDesign: (next, nextSheet) => { setDesign(next); if (nextSheet) setSheet(nextSheet) },
     // Alicia va a publicar o programar lo del editor: se valida igual que con los botones y se entrega lista
@@ -386,6 +391,18 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
           <div className="dest">
             {hasEmail && <label className="inl">{t('Asunto del correo')}<input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={t('Asunto')} /></label>}
             <label className="inl">{t('Destinatarios (correos o números, separados por coma)')}<input value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="cliente@correo.com, +56 9 1234 5678" /></label>
+          </div>
+        )}
+        {platforms.includes('instagram') && (
+          <div className="save-copy">
+            <span>
+              <b id="story-title">📲 {t('Subir también a las historias de Instagram')}</b>
+              <small>{storyOn && storyBlock ? '⚠️ ' + storyBlock : t('Sale a la misma hora que la publicación. Las historias no llevan texto ni música de Instagram.')}</small>
+            </span>
+            <button type="button" className="lib-switch" role="switch" aria-checked={storyOn} aria-labelledby="story-title" onClick={() => setStory(!storyOn)}>
+              <span className="lib-switch-track" aria-hidden="true"><i /></span>
+              <span>{storyOn ? t('Encendido') : t('Apagado')}</span>
+            </button>
           </div>
         )}
         {isVideo && platforms.includes('instagram') && design.format !== 'ig-story' && (accounts.instagram?.real
