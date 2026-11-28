@@ -1651,7 +1651,7 @@ label.video-empty:hover, label.video-empty:focus-visible { background: #ffffff0d
 /* Lista con vista previa difuminada y «Ver más» */
 .pf-peek { position: relative; }
 .pf-peek-row { filter: blur(2.5px); opacity: .55; pointer-events: none; user-select: none; -webkit-mask-image: linear-gradient(#000 20%, transparent 100%); mask-image: linear-gradient(#000 20%, transparent 100%); }
-.pf-more { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 6px 20px -6px #000a; }
+.pf-more { position: absolute; left: 50%; top: 50%; translate: -50% -50%; box-shadow: 0 6px 20px -6px #000a; }
 .pf-more-btn { margin-top: 8px; }
 
 /* Plan y rol */
