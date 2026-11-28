@@ -410,7 +410,7 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
           : <p className="muted">🎵 {t('Conecta Instagram en Cuentas para poder usar su música.')}</p>)}
         {canReel && <PhotoReel on={photoReel} onToggle={toggleReel} design={design} format={fmts.find((f) => f !== 'ig-story')} music={igMusic} onMusic={setIgMusic} notify={notify} />}
         {reelOn && platforms.some((p) => p !== 'instagram') && <p className="warn">⚠️ {t('La música solo va en Instagram: las otras redes reciben la imagen normal.')}</p>}
-        {isVideo && igMusic && platforms.some((p) => p !== 'instagram') && <p className="warn">⚠️ {t('La música de Instagram solo se agrega en Instagram: en las otras redes el video va sin ella.')}</p>}
+        {isVideo && igMusic && !igMusic.off && platforms.some((p) => p !== 'instagram') && <p className="warn">⚠️ {t('La música de Instagram solo se agrega en Instagram: en las otras redes el video va sin ella.')}</p>}
         {isVideo && (
           <div className="save-copy">
             <span>

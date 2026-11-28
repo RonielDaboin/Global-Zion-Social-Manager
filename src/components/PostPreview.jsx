@@ -6,6 +6,8 @@ import { PLATFORMS, EMAIL_PROVIDERS } from '../lib/formats.js'
 import { t, useLang } from '../lib/i18n.jsx'
 import { socialCall } from '../lib/social.js'
 import IgMusic from './IgMusic.jsx'
+import AudioMix from './AudioMix.jsx'
+import { audioMode } from '../lib/audioMix.js'
 import AutoPost from './AutoPost.jsx'
 import { canQuickEdit } from '../lib/designInfo.js'
 import { renderToDataURL } from '../lib/render.js'
@@ -60,9 +62,18 @@ function Song({ music, video, onSwap }) {
       await start()
     } catch { setError(true) }
   }
+  // La mezcla se oye al instante, mientras se ajusta. El iPhone no deja cambiar el volumen, pero sí silenciar
+  const off = !!music.off
+  const solo = audioMode(music) === 'music'
+  useEffect(() => {
+    if (audio.current) audio.current.volume = level(music.volume, 100)
+    if (video) { video.volume = off ? 1 : level(music.videoVolume, 100); video.muted = solo }
+  }, [video, url, music.volume, music.videoVolume, off, solo]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (off && video) audio.current?.pause() }, [off, video])
+
   useEffect(() => {
     const v = video
-    if (!v || !url) return undefined
+    if (!v || !url || off) return undefined
     const play = () => {
       v.volume = level(music.videoVolume, 100)
       if (v.currentTime < audio.current.duration) audio.current.currentTime = v.currentTime
@@ -73,15 +84,15 @@ function Song({ music, video, onSwap }) {
     const events = [['play', play], ['playing', resume], ['seeked', resume], ['pause', pause], ['waiting', pause]]
     events.forEach(([name, fn]) => v.addEventListener(name, fn))
     return () => events.forEach(([name, fn]) => v.removeEventListener(name, fn))
-  }, [video, url]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [video, url, off, music.volume, music.videoVolume]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const name = [music.title, music.artist].filter(Boolean).join(' · ')
   return (
-    <div className={'sim-song' + (playing ? ' on' : '')}>
+    <div className={'sim-song' + (playing ? ' on' : '') + (off ? ' off' : '')}>
       <button type="button" onClick={toggle} aria-label={(playing ? t('Pausar') : t('Escuchar')) + ' ' + music.title}>{playing ? '⏸' : '▶'}</button>
       <div>
         <b>♫ {name}</b>
-        <small>{error ? t('No se puede escuchar esta pista desde la app.') : t('Muestra de la canción: Instagram la agrega al publicar.')}</small>
+        <small>{error ? t('No se puede escuchar esta pista desde la app.') : off ? t('Canción apagada: no se publica.') : t('Muestra de la canción: Instagram la agrega al publicar.')}</small>
       </div>
       {onSwap && <button type="button" className="sim-swap" onClick={() => { audio.current.pause(); video?.pause(); onSwap() }}>🔁 {t('Cambiar')}</button>}
       <audio ref={audio} src={url || undefined} preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
@@ -106,7 +117,7 @@ function SongPicker({ post, onChange, onClose, notify }) {
   )
 }
 
-function Instagram({ p, h, vurl, when, onSwap }) {
+function Instagram({ p, h, vurl, when, onSwap, onMix }) {
   const [video, setVideo] = useState(null)
   // El video llega después de la captura: la referencia cambia con él para volver a buscarlo
   const holder = useCallback((el) => { if (el) setVideo(el.querySelector('video')) }, [vurl])
@@ -115,6 +126,7 @@ function Instagram({ p, h, vurl, when, onSwap }) {
       <div className="sim-head"><Av name={h} /><b>{h.replace('@', '')}</b><span className="sim-dots">•••</span></div>
       <div ref={holder}><Media p={p} vurl={vurl} className="sim-media sq" /></div>
       {p.igMusic && <Song key={p.igMusic.id} music={p.igMusic} video={video} onSwap={onSwap} />}
+      {p.igMusic && p.mediaType === 'video' && onMix && <AudioMix music={p.igMusic} onChange={onMix} />}
       <div className="sim-acts"><span>♡</span><span>💬</span><span>➤</span><span className="r">🔖</span></div>
       <div className="sim-body"><b>{h.replace('@', '')}</b> {p.caption}</div>
       <small className="sim-time">{when}</small>
@@ -347,7 +359,7 @@ export default function PostPreview({ p, onClose, actions }) {
           <div className="row pv-end"><StatusTag s={p.status} /><button className="icon-btn pv-x" onClick={close} title={t('Cerrar')} aria-label={t('Cerrar')}><Icon name="x" size={20} /></button></div>
         </div>
         <div className="sim-stage" onClick={openZoom}>
-          {tab === 'instagram' && <Instagram {...props} onSwap={canSwap ? () => setSwapping(true) : undefined} />}
+          {tab === 'instagram' && <Instagram {...props} onSwap={canSwap ? () => setSwapping(true) : undefined} onMix={canSwap ? changeSong : undefined} />}
           {tab === 'tiktok' && <TikTok {...props} />}
           {tab === 'facebook' && <Facebook {...props} />}
           {tab === 'twitter' && <X {...props} />}

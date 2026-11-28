@@ -4,6 +4,7 @@
 // abren y se renuevan solas; los favoritos se guardan en el espacio compartido.
 import { useEffect, useRef, useState } from 'react'
 import { socialCall } from '../lib/social.js'
+import AudioMix from './AudioMix.jsx'
 import { fetchFavorites, addFavorite, removeFavorite, updateFavorite } from '../lib/musicFavs.js'
 import { t, useLang } from '../lib/i18n.jsx'
 
@@ -162,14 +163,14 @@ export default function IgMusic({ value, onChange, notify, photo = false, onClos
             {star(value)}
             {!onClose && <button type="button" className="btn danger sm" onClick={() => { stop(); onChange(null) }}>{t('Quitar')}</button>}
           </div>
-          <div className="igm-vols">
-            {[['volume', 'Volumen de la música'], ['videoVolume', 'Volumen de tu video']].filter(([key]) => !photo || key === 'volume').map(([key, label]) => (
-              <label key={key}>{t(label)}: {value[key]}%
-                <input type="range" min="1" max="100" value={value[key]} onChange={(e) => onChange({ ...value, [key]: Number(e.target.value) })} />
+          {photo ? (
+            <div className="igm-vols">
+              <label>{t('Volumen de la música')}: {value.volume}%
+                <input type="range" min="1" max="100" value={value.volume} onChange={(e) => onChange({ ...value, volume: Number(e.target.value) })} />
               </label>
-            ))}
-          </div>
-          {!photo && <small className="muted">{t('Si tu video ya tiene música con derechos, baja su volumen al mínimo.')}</small>}
+            </div>
+          ) : <AudioMix music={value} onChange={onChange} />}
+          {!photo && <small className="muted">{t('Si tu video ya tiene música con derechos, usa «Solo música» para dejarla al mínimo.')}</small>}
         </div>
       )}
 

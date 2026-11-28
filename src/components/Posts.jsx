@@ -3,6 +3,7 @@ import DeleteDialog, { isOnInstagram } from './DeleteDialog.jsx'
 import PostPreview from './PostPreview.jsx'
 import { useApp } from '../lib/store.jsx'
 import { hasStory } from '../lib/formats.js'
+import { activeMusic } from '../lib/audioMix.js'
 import { t, useLang } from '../lib/i18n.jsx'
 import { Avatar, Icon, PlatformBadge, StatusTag, fmtDate } from './ui.jsx'
 
@@ -25,7 +26,7 @@ export function PostCard({ p, edit }) {
           <StatusTag s={p.status} />
         </div>
         <p className="cap">{p.caption || <i className="muted">{t('Sin texto')}</i>}</p>
-        {p.igMusic && p.platforms.includes('instagram') && <small className="muted">🎵 {p.mediaType !== 'video' && 'Reel · '}{p.igMusic.title}{p.igMusic.artist ? ` · ${p.igMusic.artist}` : ''}</small>}
+        {activeMusic(p) && p.platforms.includes('instagram') && <small className="muted">🎵 {p.mediaType !== 'video' && 'Reel · '}{p.igMusic.title}{p.igMusic.artist ? ` · ${p.igMusic.artist}` : ''}</small>}
         {hasStory(p) && <small className="muted">📲 {t('También en historias')}</small>}
         <small className="muted">
           {p.status === 'scheduled' && <>📅 {fmtDate(p.scheduledAt)}</>}

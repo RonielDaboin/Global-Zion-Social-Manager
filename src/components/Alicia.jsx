@@ -203,7 +203,7 @@ function Item({ it, post, videos, busy, working, onChange, onReschedule, onRemov
         </>
       )}
       {post && hasStory(post) && <p className="ali-song">📲 {t('También en historias')}</p>}
-      {post?.igMusic && <p className="ali-song">🎵 {[post.igMusic.title, post.igMusic.artist].filter(Boolean).join(' · ')}</p>}
+      {post?.igMusic && !post.igMusic.off && <p className="ali-song">🎵 {[post.igMusic.title, post.igMusic.artist].filter(Boolean).join(' · ')}</p>}
       {post && <p className="ali-cap">{post.caption}</p>}
       {it.error && <p className="ali-warn">❌ {it.error}</p>}
       {post && !['published', 'publishing'].includes(post.status) && (

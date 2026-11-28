@@ -11,6 +11,7 @@ import { designFormats, getFormat, postTargets } from './formats.js'
 import { renderToDataURL } from './render.js'
 import { makePhotoReel, reelFrame } from './photoReel.js'
 import { supabase } from './supabase.js'
+import { activeMusic } from './audioMix.js'
 import { workspaceId } from './workspace.js'
 import { logAI, isLimitMsg } from './aiUsage.js'
 
@@ -243,7 +244,7 @@ export async function publishPost(post, accounts, { onWaiting } = {}) {
           if (sent) { keep(fid, sent); continue }
         }
         const m = {}
-        const music = p === 'instagram' && fid !== 'ig-story' ? post.igMusic : null
+        const music = p === 'instagram' && fid !== 'ig-story' ? activeMusic(post) : null
         const reel = !isVideo && !!music && !!post.image
         if (music) m.audio = { id: music.id, volume: music.volume, videoVolume: music.videoVolume }
         if (isVideo) m.videoUrl = media.video ||= await uploadMedia(post, 'video', undefined, '', videoPaths)

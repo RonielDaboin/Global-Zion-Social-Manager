@@ -1349,5 +1349,16 @@ const EN = {
   'Historia': 'Story',
   'Quitar de las historias': 'Remove from stories',
   'Aplicar todos': 'Apply all',
+  'Solo original': 'Original only',
+  'Los dos': 'Both',
+  'Solo música': 'Music only',
+  'Se publica solo con el sonido de tu video, sin la canción.': 'It is published with your video sound only, without the song.',
+  'Suena la canción y el sonido de tu video queda al mínimo (1%).': 'The song plays and your video sound is set to the minimum (1%).',
+  'Sonido del video': 'Video sound',
+  'Música': 'Music',
+  'Balance entre el sonido original y la música': 'Balance between the original sound and the music',
+  'Desliza hacia el sonido que quieras que tenga más fuerza.': 'Slide toward the sound you want to be stronger.',
+  'Canción apagada: no se publica.': 'Song turned off: it will not be published.',
+  'Si tu video ya tiene música con derechos, usa «Solo música» para dejarla al mínimo.': 'If your video already has copyrighted music, use “Music only” to set it to the minimum.',
 }
 export default EN
