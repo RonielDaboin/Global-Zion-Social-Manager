@@ -6,6 +6,7 @@
 // Despliegue:
 //   supabase functions deploy alicia --project-ref bknwnurzxaxtkgnrriva
 // (usa el mismo secreto GEMINI_API_KEY que generate-caption)
+// Con { action: 'tts', text } devuelve el audio de su voz.
 
 import { requirePlan } from '../_shared/plan.ts'
 
@@ -18,8 +19,74 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
 // Entender un pedido es una tarea corta: van primero los Flash Lite (500 peticiones gratis al día) y así los Flash
-// normales (20 al día) quedan para escribir las publicaciones.
-const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']
+// normales (20 al día) quedan para escribir las publicaciones. Si uno se agota, falla o desaparece, sigue el siguiente.
+// Agregar solo modelos gratis que pasen una prueba real.
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview']
+// Supabase corta a los 150 s y la app a los 120: pasado este tiempo no se empieza otro intento
+const CHAIN_BUDGET = 100_000
+
+// La voz (Aoede). Cada modelo tiene su cupo gratis y es pequeño (3 audios por minuto y 10 al día), así que se relevan
+const VOICE_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']
+const VOICE = 'Aoede'
+const MAX_VOICE_CHARS = 700
+const VOICE_BUDGET = 28_000
+
+/** Nada de correos ni teléfonos hacia el servicio de voz. */
+const redact = (text: string) => text
+  .replace(/[^\s@<>(),;:"']+@[^\s@<>(),;:"']+\.[a-z]{2,}/gi, '(correo)')
+  .replace(/(?<![\w-])\+?\(?\d[\d ().-]{6,}\d(?![\w-])/g, (m) => (/^\(?(\d{4}-\d{2}-\d{2}|\d{1,2}[.-]\d{1,2}[.-]\d{4})/.test(m) || m.replace(/\D/g, '').length < 8 ? m : '(número)'))
+
+/** Envuelve audio PCM de 16 bits en un archivo WAV (algunos modelos ya lo entregan así). */
+function toWav(base64: string, mimeType: string) {
+  const data = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+  if (String.fromCharCode(...data.slice(0, 4)) === 'RIFF') return base64
+  const rate = Number(/rate=(\d+)/.exec(mimeType)?.[1] ?? 24000)
+  const file = new Uint8Array(44 + data.length)
+  const view = new DataView(file.buffer)
+  const text = (at: number, value: string) => [...value].forEach((c, i) => (file[at + i] = c.charCodeAt(0)))
+  text(0, 'RIFF'); view.setUint32(4, 36 + data.length, true); text(8, 'WAVEfmt ')
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true)
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true)
+  text(36, 'data'); view.setUint32(40, data.length, true); file.set(data, 44)
+  let binary = ''
+  for (let i = 0; i < file.length; i += 0x8000) binary += String.fromCharCode(...file.subarray(i, i + 0x8000))
+  return btoa(binary)
+}
+
+async function speak(key: string, raw: unknown) {
+  const text = redact(String(raw ?? '').replace(/\s+/g, ' ').trim()).slice(0, MAX_VOICE_CHARS)
+  if (!text) return json({ error: 'No hay nada que decir.' }, 400)
+  const started = Date.now()
+  let limited = 0
+  for (const model of VOICE_MODELS) {
+    const left = VOICE_BUDGET - (Date.now() - started)
+    if (left < 4000) break
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        signal: AbortSignal.timeout(Math.min(left, 20000)),
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `Di con tono cercano y natural, en español de Chile: ${text}` }] }],
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } } },
+        }),
+      })
+      if (!res.ok) {
+        if (res.status === 429) limited++
+        console.warn('Voz', res.status, 'con', model)
+        continue
+      }
+      const data = await res.json()
+      const part = data?.candidates?.[0]?.content?.parts?.find((p: { inlineData?: { data?: string } }) => p.inlineData?.data)?.inlineData
+      if (part?.data) return json({ audio: toWav(part.data, part.mimeType || ''), model })
+    } catch (e) {
+      console.warn('Voz sin respuesta con', model, (e as Error).name)
+    }
+  }
+  return limited === VOICE_MODELS.length
+    ? json({ error: 'Se agotó el cupo gratuito de voz por ahora.' }, 429)
+    : json({ error: 'La voz de Gemini no respondió.' }, 502)
+}
 const MODEL = Deno.env.get('GEMINI_MODEL') || MODELS[0]
 const ORDER = [MODEL, ...MODELS.filter((x) => x !== MODEL)]
 const MAX_ITEMS = 10
@@ -38,6 +105,7 @@ Deno.serve(async (req) => {
 
   let b: Record<string, unknown>
   try { b = await req.json() } catch { return json({ error: 'JSON inválido' }, 400) }
+  if (b.action === 'tts') return speak(key, b.text)
 
   const message = String(b.message || '').trim().slice(0, 1200)
   if (!message) return json({ error: 'Escribe tu pedido' }, 400)
@@ -49,6 +117,9 @@ Deno.serve(async (req) => {
   const topics = (Array.isArray(b.topics) ? b.topics : []).slice(0, 40).map((x) => line(x, 60)).filter(Boolean)
   const freeVideos = Math.max(0, Math.min(Number(b.freeVideos) || 0, 999))
   const lang = b.lang === 'en' ? 'inglés' : 'español'
+  const user = (b.user ?? {}) as { name?: unknown; nick?: unknown }
+  const name = line(user.name, 40)
+  const nick = line(user.nick, 40)
   const auto = b.auto === true // «modo autoritario»: la app hace lo pedido sin pedir confirmación
   // Lo que se ve en la app (sección, editor abierto, publicaciones) y una miniatura de lo que hay en el editor
   const context = b.context && typeof b.context === 'object' ? JSON.stringify(b.context).slice(0, 60000) : ''
@@ -58,6 +129,9 @@ Deno.serve(async (req) => {
   const instructions = [
     `Eres Alicia, la asistente de la app de redes sociales de Global Zion (agencia chilena de diseño y desarrollo web). Eres cercana, clara y breve. Respondes en ${lang}.`,
     `Haces dos cosas: conviertes pedidos en un PLAN de publicaciones nuevas, y ayudas con lo que el usuario está haciendo (revisas, aconsejas y propones cambios). La app es la que crea, cambia, programa y publica según lo que devuelvas: sí puedes pedirle que publique, pero nunca digas que ya está hecho.`,
+    name
+      ? `Estás conversando con ${name}${nick ? `, a quien también puedes llamar ${nick}` : ''}. Háblale de tú, con naturalidad y confianza, como alguien del equipo que le conoce: frases sencillas y habladas, sin sonar a formulario. Usa ${nick ? `«${nick}» o «${name}»` : `«${name}»`} de vez en cuando (al saludar, al dar un consejo o una buena noticia), no en todas las respuestas. Saluda («hola», «buenas») ÚNICAMENTE si el pedido es un saludo; ante cualquier pregunta u orden responde directo, sin empezar saludando. Esa confianza es solo para conversar: los textos de las publicaciones mantienen su propio tono.`
+      : '',
     `Ahora es: ${now}.`,
     `CALENDARIO (usa solo estas fechas, formato AAAA-MM-DD):\n${days.join('\n')}`,
     plan.length ? `PLAN ACTUAL sin crear todavía (JSON): ${JSON.stringify(plan).slice(0, 3000)}` : 'No hay un plan pendiente.',
@@ -151,32 +225,41 @@ Deno.serve(async (req) => {
       },
     }),
   })
-  let res!: Response
+  // Cualquier fallo de un modelo pasa al siguiente; solo una clave rechazada detiene la cadena
+  const started = Date.now()
+  let out: Record<string, unknown> = {}
+  let answered = false
+  let tried = 0
+  let limited = 0
+  let why = ''
   for (const m of ORDER) {
+    if (CHAIN_BUDGET - (Date.now() - started) < 10_000) break
+    tried++
     try {
-      res = await call(true, m)
+      let res = await call(true, m)
       if (res.status === 400) res = await call(false, m)
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '')
+        try { why = JSON.parse(detail)?.error?.message || why } catch { /* ignore */ }
+        console.warn('Gemini', res.status, 'con', m, '→ probando otro modelo', detail.slice(0, 300))
+        if (res.status === 429) limited++
+        if (res.status === 401 || res.status === 403) return json({ error: 'Gemini rechazó la clave del servidor.' }, 502)
+        continue
+      }
+      const data = await res.json()
+      const raw = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || ''
+      let parsed: Record<string, unknown> | null = null
+      try { parsed = JSON.parse(raw) } catch { /* respuesta inservible */ }
+      if (parsed && typeof parsed.reply === 'string' && parsed.reply) { out = parsed; answered = true; break }
+      console.warn('Gemini sin el formato pedido con', m, '→ probando otro modelo')
     } catch (e) {
       console.warn('Gemini sin respuesta con', m, (e as Error).name, '→ probando otro modelo')
-      res = new Response(JSON.stringify({ error: { message: 'Gemini no respondió a tiempo. Intenta de nuevo en un minuto.' } }), { status: 503 })
-      continue
     }
-    if (res.status !== 429 && res.status !== 503 && res.status !== 404) break
-    console.warn('Gemini', res.status, 'con', m, '→ probando otro modelo')
+  }
+  if (!answered) {
+    return json({ error: limited && limited === tried ? 'Se alcanzó el límite de uso de Gemini. Intenta en un minuto.' : `Gemini no pudo responder. ${why.slice(0, 160)}`.trim() }, 502)
   }
 
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '')
-    console.error('Gemini error', res.status, detail.slice(0, 500))
-    let why = ''
-    try { why = JSON.parse(detail)?.error?.message || '' } catch { /* ignore */ }
-    return json({ error: res.status === 429 ? 'Se alcanzó el límite de uso de Gemini. Intenta en un minuto.' : `Gemini respondió ${res.status}: ${why.slice(0, 200) || 'sin detalle'}` }, 502)
-  }
-
-  const data = await res.json()
-  const raw = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || ''
-  let out: Record<string, unknown> = {}
-  try { out = JSON.parse(raw) } catch { /* ignore */ }
   const reply = String(out.reply || '').trim().slice(0, 1800)
   const items = (Array.isArray(out.items) ? out.items : []).slice(0, MAX_ITEMS).map((x) => ({
     type: x?.type === 'video' ? 'video' : 'image',

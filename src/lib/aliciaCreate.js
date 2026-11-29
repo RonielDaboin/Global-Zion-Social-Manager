@@ -24,6 +24,18 @@ export async function askAlicia(body) {
   return data
 }
 
+/** El audio de la voz de Alicia (base64 de un WAV). Lanza un error si no se pudo. */
+export async function askVoice(text) {
+  const { data, error } = await invokeFn('alicia', { action: 'tts', text }, 35000)
+  if (error) {
+    let msg = error.message
+    try { const j = await error.context?.json?.(); if (j?.error) msg = j.error } catch { /* ignore */ }
+    throw new Error(msg)
+  }
+  if (!data?.audio) throw new Error(t('La voz de Gemini no respondió.'))
+  return data.audio
+}
+
 /** Elige una pista del catálogo de Instagram: la mejor para `query`, o una de las primeras en tendencia. */
 export async function pickIgMusic(query = '', { photo = false } = {}) {
   const search = async (text) => (await socialCall('audio-search', { kind: 'music', query: text })).tracks || []

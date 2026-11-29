@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../lib/store.jsx'
 import { PLATFORMS, hasStory, uid } from '../lib/formats.js'
-import { askAlicia, createPost, pickIgMusic } from '../lib/aliciaCreate.js'
+import { askAlicia, askVoice, createPost, pickIgMusic } from '../lib/aliciaCreate.js'
+import { personOf } from '../lib/aliciaPerson.js'
 import { WhenPopover } from './WhenPicker.jsx'
 import { calendarLines, cleanItems, fillTimes, isPast, networksFor, slotTime, soonTime, dayString, timeString } from '../lib/aliciaPlan.js'
 import { fetchContent } from '../lib/content.js'
@@ -18,13 +19,19 @@ import { canQuickEdit } from '../lib/designInfo.js'
 import { numbersIn, namedNumber } from '../lib/postNumbers.js'
 import { renderToDataURL } from '../lib/render.js'
 import AutoPost from './AutoPost.jsx'
-import { useSpeech } from '../lib/useSpeech.js'
+import { useVoice } from '../lib/useVoice.js'
 import { t, useLang, getLang, locale } from '../lib/i18n.jsx'
 import { Icon, PlatformLogo, StatusTag } from './ui.jsx'
 import AiOrb from './AiOrb.jsx'
 import PostPreview from './PostPreview.jsx'
 
-const AUTO_SEND_KEY = 'gz_voice_autosend'
+const NATURAL_KEY = 'gz_alicia_natural'
+// Solo una confirmación completa ejecuta lo pendiente; cualquier otra frase va a la IA
+const YES = /^\s*¡?(s[ií]|dale|confirmo|confirmado|ok|yes|(cr[eé]a|pr[oó]gr[aá]ma|publ[ií]ca|apl[ií]ca)(lo|la|los|las))([\s,.!]+(s[ií]|dale|confirmo|confirmado|(cr[eé]a|pr[oó]gr[aá]ma|publ[ií]ca|apl[ií]ca)(lo|la|los|las)|por favor|porfa|todo|todos|todas|adelante))*[\s.!]*$/i
+// Hablando se exige una orden clara: un «sí» suelto puede ser ruido o la charla de otra persona
+const CLEAR_YES = /confirmo|confirmado|cr[eé]al|gr[aá]mal|publ[ií]cal|apl[ií]cal/i
+const PUBLISH_YES = /confirmo|confirmado|publ[ií]cal/i
+const NO = /^\s*(no|no gracias|cancela|cancelar|descarta|descartar)[\s.!]*$/i
 const CINE_KEY = 'gz_alicia_cine'
 const AUTO_MODE_KEY = 'gz_alicia_auto'
 const MAX_MESSAGES = 40
@@ -264,7 +271,8 @@ function Change({ ed, post, busy, onApply, onUndo, onRemove }) {
 
 export default function Alicia({ page, onEdit }) {
   const { session, posts, accounts, access, openPlans, savePost, publishNow, notify } = useApp()
-  useLang()
+  const lang = useLang().lang
+  const person = personOf(session)
   const storeKey = `gz_alicia_${session.id}`
   const [open, setOpen] = useState(false)
   const [cine, setCine] = useState(() => { try { return localStorage.getItem(CINE_KEY) === '1' } catch { return false } })
@@ -274,6 +282,14 @@ export default function Alicia({ page, onEdit }) {
   const [edits, setEdits] = useState(() => read(storeKey).edits || []) // cambios propuestos a publicaciones
   const [withPhoto, setWithPhoto] = useState(() => read(storeKey).withPhoto !== false)
   const [draft, setDraft] = useState('')
+  // Voz natural de Gemini (gasta cupo); si no, la del navegador
+  const [natural, setNatural] = useState(() => { try { return localStorage.getItem(NATURAL_KEY) !== '0' } catch { return true } })
+  const toggleNatural = (on) => { setNatural(on); try { localStorage.setItem(NATURAL_KEY, on ? '1' : '0') } catch { /* ignore */ } }
+  const audioCache = useRef(new Map()) // frases ya sintetizadas, para no gastar cupo dos veces
+  const voicePausedUntil = useRef(0)
+  const spoken = useRef(null) // mientras se conversa por voz, junta lo que Alicia contesta para leerlo
+  // Lo que espera confirmación: { kind: 'create' | 'schedule' | 'edits' | 'publishPlan', keys }
+  const awaiting = useRef(null)
   // Modo autoritario: crea, programa y publica lo pedido sin preguntar. Se recuerda en este dispositivo.
   const autoKey = `${AUTO_MODE_KEY}_${session.id}`
   const [auto, setAuto] = useState(() => { try { return localStorage.getItem(autoKey) === '1' } catch { return false } })
@@ -305,7 +321,7 @@ export default function Alicia({ page, onEdit }) {
     if (!open) return undefined
     const k = (e) => {
       if (e.key !== 'Escape' || document.querySelector('.modal-bg, .wp')) return
-      if (cine) toggleCine(false); else setOpen(false)
+      if (cine) toggleCine(false); else closeRef.current()
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
@@ -337,17 +353,60 @@ export default function Alicia({ page, onEdit }) {
     freeVideosFor(postsRef.current).then(setVideos).catch((e) => notify(e.message, 'err'))
   }, [open, needVideos, videos]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const say = (who, text) => setMsgs((l) => [...l, { who, text }].slice(-MAX_MESSAGES))
+  const say = (who, text) => {
+    if (who !== 'me') spoken.current?.push(text)
+    setMsgs((l) => [...l, { who, text }].slice(-MAX_MESSAGES))
+  }
   const patch = (key, change) => setItems((l) => l.map((x) => (x.key === key ? { ...x, ...change } : x)))
   const overLimit = () => aiTextUsed(session.id) >= access.limits.aiTextPerDay
   const limitMessage = () => t('Llegaste al límite de {n} textos con IA de hoy.', { n: access.limits.aiTextPerDay })
 
-  const send = async (text) => {
+  /** Los cambios que esperan confirmación y todavía no se han ejecutado. */
+  const waitingEdits = () => edits.filter((e) => awaiting.current?.keys?.includes(e.key) && !e.before && !e.sent && !e.rebuilt)
+  const waitingAny = () => {
+    const w = awaiting.current
+    if (!w) return false
+    if (w.kind === 'create') return items.some((x) => !x.postId)
+    if (w.kind === 'publishPlan') return items.some((x) => w.keys.includes(x.key) && !x.postId)
+    if (w.kind === 'schedule') return items.some((x) => postOf(x)?.status === 'draft')
+    return waitingEdits().length > 0
+  }
+  /** La frase que hay que decir para confirmar lo pendiente. */
+  const orderFor = () => {
+    const w = awaiting.current
+    if (w.kind === 'create') return 'sí, créalas'
+    if (w.kind === 'schedule') return 'sí, prográmalas'
+    if (w.kind === 'publishPlan') return 'sí, publícalo'
+    const list = waitingEdits()
+    if (list.some((e) => e.values.send === 'now')) return 'sí, publícalo'
+    return list.every((e) => e.values.send === 'schedule') ? 'sí, prográmalo' : 'sí, aplícalo'
+  }
+
+  const send = async (text, byVoice = false) => {
     const message = text.trim()
     if (!message || busy) return
-    voice.cancel()
+    if (!byVoice && voice.active) voice.stop() // escribir termina la conversación hablada
     setDraft('')
     say('me', message)
+    // «Sí» o «no» sobre lo recién propuesto: lo resuelve la app, no la IA
+    if (waitingAny() && (YES.test(message) || NO.test(message))) {
+      const w = awaiting.current
+      if (NO.test(message)) { awaiting.current = null; say('ai', t('Listo, no hice nada. 👍')); return }
+      const order = orderFor()
+      if ((byVoice && !CLEAR_YES.test(message)) || (byVoice && order === 'sí, publícalo' && !PUBLISH_YES.test(message))) {
+        say('ai', t('Para confirmar hablando, di «{o}». Si no quieres, di «no».', { o: order }))
+        return
+      }
+      awaiting.current = null
+      if (w.kind === 'create') {
+        await run(items.filter((x) => !x.postId))
+        awaiting.current = { kind: 'schedule' }
+      } else if (w.kind === 'publishPlan') await run(items.filter((x) => w.keys.includes(x.key) && !x.postId), 'now')
+      else if (w.kind === 'schedule') schedule()
+      else for (const e of edits.filter((x) => w.keys.includes(x.key) && !x.before && !x.sent && !x.rebuilt)) await apply(e)
+      return
+    }
+    awaiting.current = null
     if (overLimit()) { say('err', limitMessage()); return }
     setThinking(true)
     let job = null // lo que toca hacer sin preguntar, cuando la IA ya contestó
@@ -362,7 +421,7 @@ export default function Alicia({ page, onEdit }) {
       const picture = editor?.hasMedia ? await editorBridge.current.image().catch(() => null) : null
       const { context, refs } = appContext({ page, posts: postsRef.current, accounts, editor, onScreen: items.map((x) => x.postId).filter(Boolean), numbers: numbersIn(message) })
       const r = await askAlicia({
-        context, image: picture, auto,
+        context, image: picture, auto, user: person,
         message, history, topics: TOPICS, freeVideos: free?.length || 0,
         calendar: calendarLines(new Date(), getLang()), now: new Date().toString().slice(0, 21),
         // En modo autoritario solo se actúa sobre lo que se pide ahora: un plan viejo sin crear no se lanza solo
@@ -389,7 +448,10 @@ export default function Alicia({ page, onEdit }) {
         setEdits(proposed)
         setFolded((f) => ({ ...f, edits: false }))
         const redo = proposed.find((e) => e.values.rebuild) // la versión nueva se abre sola
-        if (free_) job = async () => { for (const e of proposed) if (!e.values.rebuild) await apply(e); if (redo) apply(redo) }
+        // Hablando, publicar al instante nunca ocurre sin oír «sí, publícalo»: una frase mal entendida no se deshace
+        const held = proposed.filter((e) => !e.values.rebuild && (!free_ || (byVoice && e.values.send === 'now')))
+        if (held.length) awaiting.current = { kind: 'edits', keys: held.map((e) => e.key) }
+        if (free_) job = async () => { for (const e of proposed) if (!e.values.rebuild && !held.includes(e)) await apply(e); if (redo) apply(redo) }
         else if (redo) job = () => apply(redo)
       }
       // Sin `return` aquí: lo que haya que hacer sola (`job`) se ejecuta al final, también si solo son cambios
@@ -401,7 +463,9 @@ export default function Alicia({ page, onEdit }) {
         const next = assignVideos(planned, free || [], free_ ? [] : items)
         setItems(next)
         setFolded((f) => ({ ...f, plan: false }))
-        if (free_) job = () => run(next, r.publish === 'draft' ? null : r.publish)
+        if (free_ && byVoice && r.publish === 'now') awaiting.current = { kind: 'publishPlan', keys: next.map((x) => x.key) }
+        else if (free_) job = () => run(next, r.publish === 'draft' ? null : r.publish)
+        else awaiting.current = { kind: 'create' }
         if (made) say('ai', t('Las publicaciones que ya había creado siguen guardadas en Publicaciones. 📁'))
       }
     } catch (e) {
@@ -411,20 +475,62 @@ export default function Alicia({ page, onEdit }) {
     await job?.()
   }
 
-  const [autoSend, setAutoSend] = useState(() => { try { return localStorage.getItem(AUTO_SEND_KEY) === '1' } catch { return false } })
-  const toggleAutoSend = (on) => { setAutoSend(on); try { localStorage.setItem(AUTO_SEND_KEY, on ? '1' : '0') } catch { /* ignore */ } }
-  const before = useRef('')
-  const withVoice = (heard) => [before.current, heard].filter(Boolean).join(' ').slice(0, 1200)
-  const voice = useSpeech({
-    onText: (heard) => setDraft(withVoice(heard)),
-    onDone: (heard) => { const text = withVoice(heard); setDraft(text); if (autoSend) send(text) },
-    onError: (message) => say('err', message),
-  })
-  const talk = () => {
-    if (voice.listening) return voice.stop()
-    before.current = draft.trim()
-    return voice.start()
+  /** Lo pendiente, dicho en voz alta antes de pedir el «sí». Usa lo último dibujado en pantalla. */
+  const pendingAloud = () => {
+    if (!waitingAny()) return []
+    const w = awaiting.current
+    let what
+    if (w.kind === 'edits') {
+      what = waitingEdits().map((e) => {
+        const num = postsRef.current.find((x) => x.id === e.target)?.num
+        const which = num ? t('la publicación {n}', { n: num }) : t('la publicación del editor')
+        const action = e.values.send === 'now' ? t('publicar ahora') : e.values.send === 'schedule' ? t('programar') : t('cambiar')
+        return `${action} ${which}`
+      }).join(', ')
+    } else {
+      const list = w.kind === 'schedule' ? items.filter((x) => postOf(x)?.status === 'draft') : items.filter((x) => !x.postId)
+      what = `${w.kind === 'publishPlan' ? t('publicar ahora') : w.kind === 'schedule' ? t('programar') : t('crear')}: ${list.map((x) => `${x.type === 'video' ? t('video') : t('imagen')} ${dayLabel(x.date)} ${x.time}`).join(', ')}`
+    }
+    return [t('Quedó pendiente {w}. Revísalo en pantalla.', { w: what }), t('Para confirmar di: {o}. Si no, di: no.', { o: orderFor() })]
   }
+
+  // La conversación hablada siempre usa la versión más reciente de la pantalla
+  const sendRef = useRef(send); sendRef.current = send
+  const aloudRef = useRef(null); aloudRef.current = pendingAloud
+  const voice = useVoice({
+    lang: lang === 'en' ? 'en-US' : 'es-CL',
+    wakeReply: person.name ? t('Dime, {n}.', { n: person.nick || person.name }) : t('Dime.'),
+    onWake: () => { if (access.limits.autoPost) setOpen(true) },
+    onError: (message) => say('err', t(message)),
+    synthesize: async (text) => {
+      if (!natural || lang === 'en' || Date.now() < voicePausedUntil.current) return null
+      const saved = audioCache.current.get(text)
+      if (saved) return saved
+      try {
+        const data = Uint8Array.from(atob(await askVoice(text)), (c) => c.charCodeAt(0)).buffer
+        if (audioCache.current.size >= 20) audioCache.current.clear()
+        audioCache.current.set(text, data)
+        return data
+      } catch (e) {
+        voicePausedUntil.current = Date.now() + 60_000
+        say('err', t('{e} Sigo con la voz del navegador y vuelvo a intentarlo en un minuto.', { e: e.message }))
+        return null
+      }
+    },
+    onCommand: async (heard) => {
+      if (!access.limits.autoPost) return [t('Alicia está disponible en el plan Premium.')]
+      const answers = []
+      spoken.current = answers
+      try {
+        await sendRef.current(heard.slice(0, 1200), true)
+        await new Promise((done) => setTimeout(done, 300)) // las tarjetas nuevas terminan de dibujarse
+      } finally { spoken.current = null }
+      return [...answers, ...aloudRef.current()]
+    },
+  })
+  // Cerrar el panel termina la conversación; lo que ya no se ve no se confirma después hablando
+  const close = () => { voice.stop(); awaiting.current = null; setOpen(false) }
+  const closeRef = useRef(close); closeRef.current = close
 
   const pending = items.filter((x) => !x.postId)
   const clock = (ts) => timeString(new Date(ts))
@@ -752,7 +858,7 @@ export default function Alicia({ page, onEdit }) {
   // Los cambios que no publican ni reconstruyen se pueden aplicar juntos («a todas las de la semana»)
   const batch = edits.filter((e) => !e.before && !e.sent && !e.values.send && !e.values.rebuild && e.target !== 'editor')
 
-  const clear = () => { setMsgs([]); setItems([]); setEdits([]); setDraft(''); setVideos(null) } // lo programado se sigue vigilando
+  const clear = () => { awaiting.current = null; setMsgs([]); setItems([]); setEdits([]); setDraft(''); setVideos(null) } // lo programado se sigue vigilando
 
   const launch = () => {
     if (!access.limits.autoPost) return openPlans(t('Alicia está disponible en el plan Premium.'))
@@ -761,9 +867,10 @@ export default function Alicia({ page, onEdit }) {
 
   if (!open) {
     return (
-      <button type="button" className={'ali-fab' + (progress ? ' working' : '')} onClick={launch} aria-label={t('Abrir a Alicia, tu asistente')}>
+      <button type="button" className={'ali-fab' + (progress ? ' working' : '')} onClick={launch} aria-label={t('Abrir a Alicia, tu asistente')} title={voice.phase === 'wake' ? t('Escuchando: di «Oye Alicia»') : undefined}>
         <AiOrb className="ali-fab-aiorb" busy={!!progress} />
         <b>{progress ? `${progress.n}/${progress.total}` : 'Alicia'}</b>
+        {voice.phase === 'wake' && <i className="ali-fab-mic" aria-label={t('Micrófono activo')} />}
       </button>
     )
   }
@@ -771,7 +878,7 @@ export default function Alicia({ page, onEdit }) {
   const created = items.length - pending.length
   const empty = !msgs.length && !items.length && !edits.length
   const composing = page === 'composer'
-  const status = progress ? t('Creando tus publicaciones…') : thinking ? t('Pensando…') : voice.listening ? t('Te escucho…') : composing ? t('Viendo lo que estás creando 👀') : auto ? t('Modo autoritario activo ⚡') : t('Tu asistente de publicaciones')
+  const status = progress ? t('Creando tus publicaciones…') : thinking ? t('Pensando…') : voice.phase === 'listening' ? t('Te escucho…') : voice.phase === 'speaking' ? t('Hablando…') : composing ? t('Viendo lo que estás creando 👀') : auto ? t('Modo autoritario activo ⚡') : t('Tu asistente de publicaciones')
   const cineLabel = cine ? t('Salir del modo cine') : t('Modo cine')
   // El envoltorio existe siempre: al cambiar de modo la ventana no se vuelve a montar
   return (
@@ -785,7 +892,7 @@ export default function Alicia({ page, onEdit }) {
           </div>
           <button type="button" className="ali-tool" disabled={busy || empty} onClick={clear} title={t('Nueva charla') + '. ' + t('Lo que ya se creó se conserva en Publicaciones.')} aria-label={t('Nueva charla')}><Glyph name="refresh" /></button>
           <button type="button" className="ali-tool" aria-pressed={cine} onClick={() => toggleCine(!cine)} title={cineLabel} aria-label={cineLabel}><Glyph name={cine ? 'shrink' : 'expand'} /></button>
-          <button type="button" className="ali-tool" onClick={() => setOpen(false)} title={t('Cerrar')} aria-label={t('Cerrar')}><Icon name="x" size={18} /></button>
+          <button type="button" className="ali-tool" onClick={close} title={t('Cerrar')} aria-label={t('Cerrar')}><Icon name="x" size={18} /></button>
         </header>
 
         <button type="button" className="ali-auto" role="switch" aria-checked={auto} disabled={busy} onClick={toggleAuto}>
@@ -803,7 +910,7 @@ export default function Alicia({ page, onEdit }) {
             {empty && !thinking ? (
               <div className="ali-hero">
                 <AiOrb className="ali-hero-av" orbit />
-                <h2>{t('¡Hola! Soy Alicia')} 👋</h2>
+                <h2>{person.name ? t('¡Hola, {n}! Soy Alicia', { n: person.nick || person.name }) : t('¡Hola! Soy Alicia')} 👋</h2>
                 <p>{auto ? t('Dime qué publicar y cuándo. Lo hago todo sola: elijo el video y la música, y lo programo o publico sin preguntarte.') : t('Dime qué publicaciones quieres y para qué días. Antes de crear nada te muestro el plan, y no programo nada sin tu confirmación.')}</p>
                 <div className="ali-examples">
                   {EXAMPLES.map(([icon, x]) => (
@@ -878,16 +985,33 @@ export default function Alicia({ page, onEdit }) {
               {HELP.map(([icon, x]) => <button key={x} type="button" disabled={busy} onClick={() => send(t(x))}><span aria-hidden="true">{icon}</span> {t(x)}</button>)}
             </div>
           )}
-          {voice.listening && <p className="voice-status" role="status"><i aria-hidden="true" /> {autoSend ? t('Escuchando… se envía cuando hagas una pausa.') : t('Escuchando… haz una pausa o pulsa «Detener».')}</p>}
-          <div className={'ali-input' + (voice.listening ? ' listening' : '')}>
-            <textarea rows={cine ? 2 : 1} value={draft} maxLength={1200} disabled={busy} readOnly={voice.listening} onChange={(e) => setDraft(e.target.value)}
+          {voice.active && (
+            <div className={'ali-voice ' + voice.phase} role="status" aria-live="polite">
+              <button type="button" className="ali-voice-orb" disabled={voice.phase === 'working'} onClick={voice.talk}
+                title={voice.phase === 'speaking' ? t('Interrumpir y hablar') : t('Escuchar de nuevo')} aria-label={voice.phase === 'speaking' ? t('Interrumpir y hablar') : t('Escuchar de nuevo')}>
+                <AiOrb className="ali-voice-ball" orbit busy={voice.phase !== 'listening'} />
+              </button>
+              <div>
+                <b>{voice.phase === 'listening' ? t('Te escucho…') : voice.phase === 'working' ? (busy ? t('Un momento…') : t('Preparando mi voz…')) : t('Alicia está hablando')}</b>
+                <small>{voice.heard || (voice.phase === 'speaking' ? t('Toca la esfera para interrumpirme.') : voice.phase === 'listening' ? t('Habla y haz una pausa. Di «adiós» para terminar.') : '')}</small>
+              </div>
+              <button type="button" className="btn ghost sm" onClick={voice.stop}>{t('Terminar')}</button>
+            </div>
+          )}
+          <div className={'ali-input' + (voice.phase === 'listening' ? ' listening' : '')}>
+            <textarea rows={cine ? 2 : 1} value={draft} maxLength={1200} disabled={busy} onChange={(e) => setDraft(e.target.value)}
+              onFocus={() => { if (voice.active && voice.phase !== 'working') voice.stop() }}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft) } }}
-              placeholder={voice.listening ? t('Te escucho…') : t('Escríbele a Alicia…')} aria-label={t('Escríbele a Alicia…')} />
-            <button type="button" className={'ali-round mic' + (voice.listening ? ' on' : '')} disabled={busy && !voice.listening} aria-pressed={voice.listening} onClick={talk}
-              title={voice.listening ? t('Detener') : t('Hablar')} aria-label={voice.listening ? t('Detener') : t('Hablar')}><Glyph name={voice.listening ? 'stop' : 'mic'} /></button>
+              placeholder={t('Escríbele a Alicia…')} aria-label={t('Escríbele a Alicia…')} />
+            {voice.supported && (
+              <button type="button" className={'ali-round mic' + (voice.active ? ' on' : '')} disabled={busy && !voice.active} aria-pressed={voice.active} onClick={voice.active ? voice.stop : voice.talk}
+                title={voice.active ? t('Terminar la conversación') : t('Hablar con Alicia')} aria-label={voice.active ? t('Terminar la conversación') : t('Hablar con Alicia')}><Glyph name={voice.active ? 'stop' : 'mic'} /></button>
+            )}
             <button type="submit" className="ali-round send" disabled={busy || !draft.trim()} title={t('Enviar')} aria-label={t('Enviar')}><Glyph name="up" size={20} /></button>
           </div>
-          {voice.supported && <label className="ali-check"><input type="checkbox" checked={autoSend} onChange={(e) => toggleAutoSend(e.target.checked)} /> {t('Enviar al terminar de hablar')}</label>}
+          {voice.wakeSupported && <label className="ali-check"><input type="checkbox" checked={voice.wake} onChange={(e) => voice.setWake(e.target.checked)} /> {t('Activar al decir «Oye Alicia»')}</label>}
+          {voice.supported && <label className="ali-check"><input type="checkbox" checked={natural} onChange={(e) => toggleNatural(e.target.checked)} /> {t('Voz natural (Aoede, cupo limitado)')}</label>}
+          {voice.wake && <p className="ali-voice-hint">🎙️ {t('El micrófono queda encendido mientras la app está a la vista. Tu navegador envía el audio a su proveedor para reconocerlo.')}</p>}
         </form>
       </section>
       {quick && createPortal(<AutoPost key={quick.target + quick.initial.request} initial={quick.initial} onClose={() => setQuick(null)} onGenerated={saveQuick} />, document.body)}

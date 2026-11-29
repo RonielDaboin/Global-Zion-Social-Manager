@@ -2878,3 +2878,20 @@ button.ali-plan-tag > span:first-child { min-width: 0; }
 .logo-link { margin: 0; padding: 0; border: 0; background: none; text-align: left; transition: opacity .15s; }
 .logo-link:hover { opacity: .82; }
 .logo-link:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; }
+
+/* Alicia: conversación por voz */
+.ali-voice { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 18px; background: color-mix(in srgb, var(--card) 92%, transparent); box-shadow: var(--shadow); animation: aliIn .25s ease-out; }
+.ali-voice > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ali-voice b { font-size: 14px; }
+.ali-voice small { max-height: 58px; overflow-y: auto; font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.ali .ali-voice-orb { flex: none; padding: 6px; border: 0; border-radius: 50%; background: transparent; }
+.ali .ali-voice-orb:disabled { cursor: default; }
+.ali-voice .ali-voice-ball { --aiorb: 54px; }
+.ali-voice.listening .ali-voice-ball { animation: aliBreathe 1.4s ease-in-out infinite; }
+.ali-voice.speaking .ali-voice-ball { animation: aliBreathe .7s ease-in-out infinite; }
+.ali-voice.listening { border-color: #6a5be0; box-shadow: 0 0 0 4px #6a5be02e; }
+@keyframes aliBreathe { 50% { transform: scale(1.12); } }
+.ali-voice-hint { margin: 0; text-align: center; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+.ali-fab-mic { width: 9px; height: 9px; border-radius: 50%; background: #f43f5e; box-shadow: 0 0 10px #f43f5e; animation: voiceDot 1.6s ease-in-out infinite; }
+@media (max-width: 400px) { .ali-voice { gap: 8px; padding: 8px; } .ali-voice .ali-voice-ball { --aiorb: 44px; } }
+@media (prefers-reduced-motion: reduce) { .ali-voice, .ali-voice .ali-voice-ball, .ali-fab-mic { animation: none; } }

@@ -2,6 +2,7 @@
 // a los servidores de su proveedor para convertirlo en texto; Safari usa el de Apple. Firefox no lo admite.
 import { useEffect, useRef, useState } from 'react'
 import { t, getLang } from './i18n.jsx'
+import { joinHeard } from './voiceEngine.js'
 
 const Recognition = () => (typeof window === 'undefined' ? null : window.SpeechRecognition || window.webkitSpeechRecognition || null)
 
@@ -43,26 +44,45 @@ export function useSpeech({ onText, onDone, onError }) {
     r.interimResults = true
     r.continuous = false // se detiene solo cuando haces una pausa
     let heard = ''
+    let ended = false
+    let timer
+    // En iPhone el micrófono puede no cerrarse nunca: se detecta la pausa aquí y, si ni así avisa, se entrega igual
+    const end = () => {
+      if (ended) return
+      ended = true
+      clearTimeout(timer)
+      if (current.current !== r) return
+      current.current = null
+      setListening(false)
+      if (heard) handlers.current.onDone(heard)
+    }
+    const wait = (ms) => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (current.current !== r) return
+        try { r.stop() } catch { /* ya estaba cerrado */ }
+        timer = setTimeout(() => { end(); try { r.abort() } catch { /* ignore */ } }, 1200)
+      }, ms)
+    }
     r.onresult = (e) => {
       if (current.current !== r) return
-      heard = Array.from(e.results, (x) => x[0].transcript).join('').trim()
+      const text = joinHeard(Array.from(e.results, (x) => x[0].transcript))
+      if (!text || text === heard) return
+      heard = text
       handlers.current.onText(heard)
+      wait(2000)
     }
     r.onerror = (e) => {
       if (current.current !== r || e.error === 'aborted') return
       heard = ''
       handlers.current.onError(t(ERRORS[e.error] || 'No se pudo reconocer la voz. Intenta de nuevo.'))
     }
-    r.onend = () => {
-      if (current.current !== r) return
-      current.current = null
-      setListening(false)
-      if (heard) handlers.current.onDone(heard)
-    }
+    r.onend = end
     current.current = r
     try {
       r.start()
       setListening(true)
+      wait(9000)
     } catch {
       current.current = null
       handlers.current.onError(t('No se pudo reconocer la voz. Intenta de nuevo.'))
@@ -70,5 +90,11 @@ export function useSpeech({ onText, onDone, onError }) {
     return undefined
   }
 
-  return { supported: !!Recognition(), listening, start, stop: () => current.current?.stop(), cancel }
+  const stop = () => {
+    const r = current.current
+    if (!r) return
+    r.stop()
+    setTimeout(() => current.current === r && r.onend?.(), 1200)
+  }
+  return { supported: !!Recognition(), listening, start, stop, cancel }
 }
