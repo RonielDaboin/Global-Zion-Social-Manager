@@ -47,7 +47,10 @@ export function appContext({ page, posts, accounts, editor, onScreen = [], numbe
   })
   const connected = Object.keys(accounts).map((id) => id + (accounts[id].real ? '' : ' (demo)'))
   const open = editor ? { ...editor, id: undefined, numero: posts.find((p) => p.id === editor.id)?.num || null } : null
-  return { refs, context: { page, connected, editor: open, posts: list } } // si hay que recortar, que no sea el editor
+  // La IA se equivoca al contar la lista (y «posts» puede venir recortada): los totales van ya calculados
+  const count = (status) => posts.filter((p) => p.status === status).length
+  const totales = { nota: 'Cuenta exacta de todas las publicaciones guardadas. Para decir cuántas hay usa estos números, no cuentes "posts".', programadas: count('scheduled'), borradores: count('draft'), publicadas: count('published'), fallidas: count('failed') }
+  return { refs, context: { page, totales, connected, editor: open, posts: list } } // si hay que recortar, que no sea el editor
 }
 
 /** Por qué no puede salir en historias, o null si puede. */

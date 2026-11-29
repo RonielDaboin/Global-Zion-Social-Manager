@@ -175,6 +175,7 @@ Deno.serve(async (req) => {
         temperature: 0.3,
         ...(thinking ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
         responseMimeType: 'application/json',
+        // Sin maxItems en el formato: Google lo rechaza por «demasiado complejo». Las listas se recortan al recibirlas
         responseSchema: {
           type: 'OBJECT',
           properties: {
@@ -182,7 +183,6 @@ Deno.serve(async (req) => {
             publish: { type: 'STRING', enum: ['draft', 'schedule', 'now'] },
             edits: {
               type: 'ARRAY',
-              maxItems: MAX_EDITS,
               items: {
                 type: 'OBJECT',
                 properties: {
@@ -203,7 +203,6 @@ Deno.serve(async (req) => {
             reply: { type: 'STRING' },
             items: {
               type: 'ARRAY',
-              maxItems: MAX_ITEMS,
               items: {
                 type: 'OBJECT',
                 properties: {
