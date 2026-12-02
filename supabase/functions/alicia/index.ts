@@ -67,7 +67,7 @@ async function speak(key: string, raw: unknown) {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         signal: AbortSignal.timeout(Math.min(left, 20000)),
         body: JSON.stringify({
-          contents: [{ parts: [{ text: `Di con tono cercano y natural, en español de Chile: ${text}` }] }],
+          contents: [{ parts: [{ text: String(text) }] }],
           generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } } },
         }),
       })
