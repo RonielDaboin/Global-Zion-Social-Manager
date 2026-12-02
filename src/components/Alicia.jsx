@@ -20,7 +20,7 @@ import { numbersIn, namedNumber } from '../lib/postNumbers.js'
 import { renderToDataURL } from '../lib/render.js'
 import AutoPost from './AutoPost.jsx'
 import { useVoice } from '../lib/useVoice.js'
-import { wakeWords } from '../lib/voiceEngine.js'
+import { wakeWords, WAKE } from '../lib/voiceEngine.js'
 import { t, useLang, getLang, locale } from '../lib/i18n.jsx'
 import { Icon, PlatformLogo, StatusTag } from './ui.jsx'
 import AiOrb from './AiOrb.jsx'
@@ -394,9 +394,24 @@ export default function Alicia({ page, onEdit }) {
     voz: 'el usuario puede hablarle con el micrófono; en el computador también con «Oye Alicia»',
   })
 
+  // Cada forma de llamarla tiene su respuesta: «Alicia» → «Roni, dime»; «hola Alicia» → «Hola Roni, dime»; «hija» → «Hola padre, dime»; «Ali» → «Ron» en broma
+  const callReply = (w) => {
+    const who = person.nick || person.name
+    if (w?.name === 'hija') return t('Hola padre, dime.')
+    if (w?.name === 'ali') return who ? t('¡{n}!', { n: who.length > 3 ? who.slice(0, 3) : who }) : t('Dime.')
+    if (!who) return t('Dime.')
+    return w?.greet ? t('Hola {n}, dime.', { n: who }) : t('{n}, dime.', { n: who })
+  }
+
   const send = async (text, byVoice = false) => {
-    const message = text.trim()
+    let message = text.trim()
     if (!message || busy) return
+    // Llamarla («Alicia», «hola Alicia», «hija», «Ali») vale siempre, escribiendo o hablando, con o sin «Oye Alicia»
+    const call = WAKE.exec(message)
+    if (call && !waitingAny()) {
+      if (!call[3].trim()) { say('me', message); say('ai', callReply(wakeWords(message))); setDraft(''); return }
+      if (call[3].trim().length > 2) message = call[3].trim()
+    }
     if (!byVoice && voice.active) voice.stop() // escribir termina la conversación hablada
     setDraft('')
     say('me', message)
@@ -520,15 +535,7 @@ export default function Alicia({ page, onEdit }) {
   const aloudRef = useRef(null); aloudRef.current = pendingAloud
   const voice = useVoice({
     lang: lang === 'en' ? 'en-US' : 'es-CL',
-    // Cada forma de llamarla tiene su respuesta: «Alicia» → «Roni, dime»; «hola Alicia» → «Hola Roni, dime»; «hija» → «Hola padre, dime»; «Ali» → «Ron» en broma
-    wakeReply: (heard) => {
-      const w = wakeWords(heard)
-      const who = person.nick || person.name
-      if (w?.name === 'hija') return t('Hola padre, dime.')
-      if (w?.name === 'ali') return who ? t('¡{n}!', { n: who.length > 3 ? who.slice(0, 3) : who }) : t('Dime.')
-      if (!who) return t('Dime.')
-      return w?.greet ? t('Hola {n}, dime.', { n: who }) : t('{n}, dime.', { n: who })
-    },
+    wakeReply: (heard) => callReply(wakeWords(heard)),
     onWake: () => { if (access.limits.autoPost) setOpen(true) },
     onError: (message) => say('err', t(message)),
     synthesize: async (text) => {
