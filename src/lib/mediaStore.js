@@ -28,11 +28,22 @@ const run = async (mode, fn) => {
   })
 }
 
-/** Lee todo el video; falla con un mensaje claro si el navegador no puede entregarlo. */
+/**
+ * Lee todo el video. iPhone a veces no entrega los bytes con `blob.arrayBuffer()` (sobre todo con videos grandes o de un File
+ * armado sobre otro Blob): se prueban otras formas de leerlo y, si ninguna sirve pero el archivo existe, se usa el propio Blob.
+ */
 export const videoBytes = async (blob) => {
-  const buf = await blob.arrayBuffer().catch(() => null)
-  if (!buf?.byteLength) throw new Error(t('No se pudo leer el video. Vuelve a subirlo.'))
-  return buf
+  const readers = [
+    () => blob.arrayBuffer(),
+    () => new Response(blob).arrayBuffer(),
+    () => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsArrayBuffer(blob) }),
+  ]
+  for (const read of readers) {
+    const buf = await read().catch(() => null)
+    if (buf?.byteLength) return buf
+  }
+  if (blob?.size > 0) return blob
+  throw new Error(t('No se pudo leer el video. Vuelve a subirlo.'))
 }
 
 // Las copias antiguas se guardaron como Blob; las nuevas, como { buf, type, name }
@@ -40,6 +51,7 @@ const unpack = (v) => (v?.buf ? new File([v.buf], v.name || 'video', { type: v.t
 const idbGet = (id) => run('readonly', (s) => s.get(id)).then(unpack).catch(() => null)
 const idbPut = async (id, blob) => {
   const buf = await videoBytes(blob)
+  if (!(buf instanceof ArrayBuffer)) return // sin bytes legibles no se guarda la copia local (queda la de memoria)
   await run('readwrite', (s) => s.put({ buf, type: blob.type, name: blob.name || '' }, id))
 }
 const localGet = async (id) => mem.get(id) || idbGet(id)
