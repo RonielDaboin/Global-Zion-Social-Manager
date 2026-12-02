@@ -1,48 +1,48 @@
 {
-  "updated": "2026-11",
+  "updated": "2026-12",
   "groups": [
     {
       "id": "popular",
       "fonts": [
         {
-          "id": "Lato",
-          "label": "Lato"
-        },
-        {
           "id": "Roboto",
           "label": "Roboto"
+        },
+        {
+          "id": "Montserrat",
+          "label": "Montserrat"
         },
         {
           "id": "Open Sans",
           "label": "Open Sans"
         },
         {
-          "id": "Nunito",
-          "label": "Nunito"
-        },
-        {
           "id": "Inter",
           "label": "Inter"
         },
         {
-          "id": "DM Sans",
-          "label": "DM Sans"
+          "id": "Poppins",
+          "label": "Poppins"
         },
         {
-          "id": "Merriweather",
-          "label": "Merriweather"
+          "id": "Lato",
+          "label": "Lato"
+        },
+        {
+          "id": "Nunito",
+          "label": "Nunito"
         },
         {
           "id": "Oswald",
           "label": "Oswald"
         },
         {
-          "id": "Bebas Neue",
-          "label": "Bebas Neue"
-        },
-        {
           "id": "Kanit",
           "label": "Kanit"
+        },
+        {
+          "id": "DM Sans",
+          "label": "DM Sans"
         }
       ]
     },
@@ -50,44 +50,44 @@
       "id": "trending",
       "fonts": [
         {
-          "id": "Shantell Sans",
-          "label": "Shantell Sans"
-        },
-        {
-          "id": "Firjar",
-          "label": "Firjar"
-        },
-        {
-          "id": "Annie Use Your Telescope",
-          "label": "Annie Use Your Telescope"
-        },
-        {
-          "id": "Mozilla Text",
-          "label": "Mozilla Text"
+          "id": "TikTok Sans",
+          "label": "TikTok Sans"
         },
         {
           "id": "Averia Serif Libre",
           "label": "Averia Serif Libre"
         },
         {
-          "id": "Neucha",
-          "label": "Neucha"
+          "id": "Patrick Hand",
+          "label": "Patrick Hand"
         },
         {
-          "id": "Akt",
-          "label": "Akt"
+          "id": "Onest",
+          "label": "Onest"
         },
         {
-          "id": "Yuji Syuku",
-          "label": "Yuji Syuku"
+          "id": "Host Grotesk",
+          "label": "Host Grotesk"
         },
         {
-          "id": "Funnel Sans",
-          "label": "Funnel Sans"
+          "id": "Roboto Flex",
+          "label": "Roboto Flex"
         },
         {
-          "id": "Bentham",
-          "label": "Bentham"
+          "id": "Bodoni Moda",
+          "label": "Bodoni Moda"
+        },
+        {
+          "id": "Tektur",
+          "label": "Tektur"
+        },
+        {
+          "id": "Italiana",
+          "label": "Italiana"
+        },
+        {
+          "id": "M PLUS 1p",
+          "label": "M PLUS 1p"
         }
       ]
     },
@@ -95,44 +95,44 @@
       "id": "business",
       "fonts": [
         {
-          "id": "Montserrat",
-          "label": "Montserrat"
+          "id": "Rubik",
+          "label": "Rubik"
         },
         {
-          "id": "Bricolage Grotesque",
-          "label": "Bricolage Grotesque"
+          "id": "Lora",
+          "label": "Lora"
+        },
+        {
+          "id": "Roboto Condensed",
+          "label": "Roboto Condensed"
+        },
+        {
+          "id": "Bebas Neue",
+          "label": "Bebas Neue"
+        },
+        {
+          "id": "Mulish",
+          "label": "Mulish"
+        },
+        {
+          "id": "Nunito Sans",
+          "label": "Nunito Sans"
         },
         {
           "id": "Plus Jakarta Sans",
           "label": "Plus Jakarta Sans"
         },
         {
-          "id": "Poppins",
-          "label": "Poppins"
+          "id": "Prompt",
+          "label": "Prompt"
         },
         {
-          "id": "Cormorant Garamond",
-          "label": "Cormorant Garamond"
+          "id": "Playfair Display",
+          "label": "Playfair Display"
         },
         {
-          "id": "Karla",
-          "label": "Karla"
-        },
-        {
-          "id": "Smooch Sans",
-          "label": "Smooch Sans"
-        },
-        {
-          "id": "Fira Sans",
-          "label": "Fira Sans"
-        },
-        {
-          "id": "Public Sans",
-          "label": "Public Sans"
-        },
-        {
-          "id": "Quicksand",
-          "label": "Quicksand"
+          "id": "Source Sans 3",
+          "label": "Source Sans 3"
         }
       ]
     },
@@ -140,44 +140,44 @@
       "id": "casual",
       "fonts": [
         {
+          "id": "Zeyada",
+          "label": "Zeyada"
+        },
+        {
+          "id": "Alfa Slab One",
+          "label": "Alfa Slab One"
+        },
+        {
+          "id": "Baloo 2",
+          "label": "Baloo 2"
+        },
+        {
+          "id": "Lobster Two",
+          "label": "Lobster Two"
+        },
+        {
+          "id": "Permanent Marker",
+          "label": "Permanent Marker"
+        },
+        {
+          "id": "Kalam",
+          "label": "Kalam"
+        },
+        {
+          "id": "Pacifico",
+          "label": "Pacifico"
+        },
+        {
+          "id": "Gravitas One",
+          "label": "Gravitas One"
+        },
+        {
           "id": "Delius",
           "label": "Delius"
         },
         {
-          "id": "Dancing Script",
-          "label": "Dancing Script"
-        },
-        {
-          "id": "Yellowtail",
-          "label": "Yellowtail"
-        },
-        {
-          "id": "Kaushan Script",
-          "label": "Kaushan Script"
-        },
-        {
-          "id": "Special Elite",
-          "label": "Special Elite"
-        },
-        {
-          "id": "Patua One",
-          "label": "Patua One"
-        },
-        {
-          "id": "Alex Brush",
-          "label": "Alex Brush"
-        },
-        {
-          "id": "Comfortaa",
-          "label": "Comfortaa"
-        },
-        {
-          "id": "Racing Sans One",
-          "label": "Racing Sans One"
-        },
-        {
-          "id": "Staatliches",
-          "label": "Staatliches"
+          "id": "Changa One",
+          "label": "Changa One"
         }
       ]
     },
@@ -185,44 +185,44 @@
       "id": "gamer",
       "fonts": [
         {
-          "id": "Share Tech",
-          "label": "Share Tech"
-        },
-        {
           "id": "Black Ops One",
           "label": "Black Ops One"
         },
         {
-          "id": "Rajdhani",
-          "label": "Rajdhani"
+          "id": "Share Tech",
+          "label": "Share Tech"
         },
         {
           "id": "Orbitron",
           "label": "Orbitron"
         },
         {
-          "id": "Press Start 2P",
-          "label": "Press Start 2P"
+          "id": "Saira",
+          "label": "Saira"
+        },
+        {
+          "id": "Russo One",
+          "label": "Russo One"
+        },
+        {
+          "id": "Teko",
+          "label": "Teko"
+        },
+        {
+          "id": "Rajdhani",
+          "label": "Rajdhani"
         },
         {
           "id": "Exo 2",
           "label": "Exo 2"
         },
         {
+          "id": "Oxanium",
+          "label": "Oxanium"
+        },
+        {
           "id": "Chakra Petch",
           "label": "Chakra Petch"
-        },
-        {
-          "id": "Silkscreen",
-          "label": "Silkscreen"
-        },
-        {
-          "id": "Saira",
-          "label": "Saira"
-        },
-        {
-          "id": "Iceland",
-          "label": "Iceland"
         }
       ]
     },
@@ -230,48 +230,44 @@
       "id": "others",
       "fonts": [
         {
-          "id": "Nanum Gothic",
-          "label": "Nanum Gothic"
+          "id": "Bricolage Grotesque",
+          "label": "Bricolage Grotesque"
         },
         {
-          "id": "Source Sans 3",
-          "label": "Source Sans 3"
+          "id": "Raleway",
+          "label": "Raleway"
         },
         {
-          "id": "Assistant",
-          "label": "Assistant"
+          "id": "Jost",
+          "label": "Jost"
+        },
+        {
+          "id": "Karla",
+          "label": "Karla"
+        },
+        {
+          "id": "Titillium Web",
+          "label": "Titillium Web"
+        },
+        {
+          "id": "EB Garamond",
+          "label": "EB Garamond"
+        },
+        {
+          "id": "Libre Franklin",
+          "label": "Libre Franklin"
+        },
+        {
+          "id": "Manrope",
+          "label": "Manrope"
         },
         {
           "id": "Space Grotesk",
           "label": "Space Grotesk"
         },
         {
-          "id": "Roboto Condensed",
-          "label": "Roboto Condensed"
-        },
-        {
-          "id": "Asap",
-          "label": "Asap"
-        },
-        {
-          "id": "Barlow Condensed",
-          "label": "Barlow Condensed"
-        },
-        {
-          "id": "Fredoka",
-          "label": "Fredoka"
-        },
-        {
-          "id": "Cormorant",
-          "label": "Cormorant"
-        },
-        {
-          "id": "Instrument Serif",
-          "label": "Instrument Serif"
-        },
-        {
-          "id": "Playfair Display",
-          "label": "Playfair Display"
+          "id": "Assistant",
+          "label": "Assistant"
         }
       ]
     }
