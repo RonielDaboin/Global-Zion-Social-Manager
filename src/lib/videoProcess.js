@@ -3,6 +3,7 @@
 // Respaldo: reproduce el tramo sobre un canvas y lo regraba con MediaRecorder (tarda lo que dura el tramo).
 import { t } from './i18n.jsx'
 import { drawTextLayers, ensureTextFonts, hasText } from './videoText.js'
+import { framesFallback } from './videoRead.js'
 
 /** Saca `n` fotogramas repartidos por el video (JPEG reducido) para que la IA «vea» el video. Todo en el navegador, sin costo. */
 export async function extractFrames(file, n = 6, max = 512) {
@@ -12,7 +13,7 @@ export async function extractFrames(file, n = 6, max = 512) {
   try {
     await once(v, 'loadedmetadata')
     const d = isFinite(v.duration) ? v.duration : 0
-    if (!d || !v.videoWidth) return []
+    if (!d || !v.videoWidth) return framesFallback(file, n, max)
     const k = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight))
     const c = document.createElement('canvas')
     c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k)
@@ -25,7 +26,7 @@ export async function extractFrames(file, n = 6, max = 512) {
       out.push(c.toDataURL('image/jpeg', 0.7))
     }
     return out
-  } catch { return [] } finally { URL.revokeObjectURL(url) }
+  } catch { return framesFallback(file, n, max) } finally { URL.revokeObjectURL(url) }
 }
 
 export const FX0 = { brightness: 100, contrast: 100, saturate: 100, hue: 0, sepia: 0, gray: 0, blur: 0, sharp: 0, vignette: 0 }

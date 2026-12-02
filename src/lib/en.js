@@ -1264,6 +1264,7 @@ const EN = {
   '¡{n}!': '{n}!',
   'Hola {n}, dime.': 'Hi {n}, tell me.',
   '{n}, dime.': '{n}, tell me.',
+  'Este navegador no pudo leer el video. Suele ser un video en formato HEVC/H.265 (de iPhone): conviértelo a MP4 H.264 o súbelo de nuevo.': 'This browser could not read the video. It is usually an HEVC/H.265 video (from iPhone): convert it to H.264 MP4 or upload it again.',
   'Toca el micrófono para seguir hablando.': 'Tap the microphone to keep talking.',
   'En iPhone el dictado no funciona con la app instalada en la pantalla de inicio. Ábrela desde Safari, o toca el micrófono del teclado para dictar.': 'On iPhone, dictation does not work in the app installed on the home screen. Open it from Safari, or tap the keyboard microphone to dictate.',
   'Activa el dictado y el micrófono: Ajustes > General > Teclado > Activar dictado, y Ajustes > Safari > Micrófono > Permitir. También puedes tocar el micrófono del teclado.': 'Turn on dictation and the microphone: Settings > General > Keyboard > Enable Dictation, and Settings > Safari > Microphone > Allow. You can also tap the keyboard microphone.',

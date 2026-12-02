@@ -1,4 +1,5 @@
 // Lo que hace Alicia en el navegador: pedir el plan y crear cada publicación (quedan como borradores).
+import { readVideoFallback } from './videoRead.js'
 import { PLATFORMS, blankDesign } from './formats.js'
 import { generateAutoPost } from './autoPost.js'
 import { renderToDataURL } from './render.js'
@@ -70,12 +71,14 @@ function readVideo(file, second) {
     let timer
     const end = (out) => {
       clearTimeout(timer); v.onloadedmetadata = v.onseeked = v.onerror = null; v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url)
-      if (out) res(out); else rej(new Error(t('Este navegador no pudo leer el video.')))
+      if (out) res(out)
+      // El reproductor no pudo (en iPhone suele quedarse sin avanzar): se prueba con el decodificador del navegador
+      else readVideoFallback(file, second).then(res, () => rej(new Error(t('Este navegador no pudo leer el video. Suele ser un video en formato HEVC/H.265 (de iPhone): conviértelo a MP4 H.264 o súbelo de nuevo.'))))
     }
-    timer = setTimeout(() => end(null), 30000)
+    timer = setTimeout(() => end(null), 10000)
     v.muted = true; v.playsInline = true; v.preload = 'auto'
     v.onerror = () => end(null)
-    v.onloadedmetadata = () => { v.currentTime = Number.isFinite(v.duration) ? Math.min(second, Math.max(0, v.duration - 0.1)) : second }
+    v.onloadedmetadata = () => { v.play?.().then(() => v.pause()).catch(() => {}); v.currentTime = Number.isFinite(v.duration) ? Math.min(second, Math.max(0, v.duration - 0.1)) : second }
     v.onseeked = () => {
       if (!v.videoWidth) return end(null)
       const s = Math.min(1, 1080 / Math.max(v.videoWidth, v.videoHeight))
