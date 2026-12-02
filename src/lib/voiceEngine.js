@@ -28,6 +28,22 @@ export const isIOS = () => typeof navigator !== 'undefined' &&
     (/iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 /** En iPhone la escucha continua no es fiable: ahí no se ofrece «Oye Alicia». */
 export const wakeSupported = () => voiceSupported() && !isIOS();
+/** App añadida a la pantalla de inicio: en iPhone el reconocimiento de voz de Safari no funciona ahí. */
+const isStandalone = () => typeof navigator !== 'undefined' && (navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches);
+const TAP_AGAIN = 'Toca el micrófono para seguir hablando.';
+/** Mensaje de un error de reconocimiento, con las pistas propias de iPhone. */
+const errorText = (code, auto) => {
+    if (isIOS()) {
+        if (auto && code !== 'no-speech' && code !== 'aborted')
+            return TAP_AGAIN; // iPhone solo deja encender el micrófono con un toque
+        if (code === 'service-not-allowed' || code === 'not-allowed') {
+            return isStandalone()
+                ? 'En iPhone el dictado no funciona con la app instalada en la pantalla de inicio. Ábrela desde Safari, o toca el micrófono del teclado para dictar.'
+                : 'Activa el dictado y el micrófono: Ajustes > General > Teclado > Activar dictado, y Ajustes > Safari > Micrófono > Permitir. También puedes tocar el micrófono del teclado.';
+        }
+    }
+    return ERRORS[code] ?? 'No se pudo reconocer la voz. Intenta de nuevo.';
+};
 /** Pausa que da por terminada la frase. */
 const PAUSE = 1600;
 /** Sin oír nada, la conversación se cierra. */
@@ -299,9 +315,11 @@ export function createVoice(handlers) {
         if (!begin(r))
             restart = window.setTimeout(() => wakeOn && phase === 'wake' && listenWake(), 3000);
     }
-    function listenCommand() {
+    /** `auto`: se enciende solo tras una respuesta (sin que la persona toque nada). */
+    function listenCommand(auto = false) {
         closeMic();
         const r = open(false);
+        const startedAt = Date.now();
         let heard = '';
         let failed = false;
         let closed = false;
@@ -314,6 +332,11 @@ export function createVoice(handlers) {
             // Silencio: termina la conversación.
             if (heard && !failed)
                 void handle(heard);
+            else if (auto && isIOS() && !failed && Date.now() - startedAt < 3000) {
+                // iPhone cerró el micrófono al instante: no se enciende sin un toque
+                rest();
+                handlers().onError(TAP_AGAIN);
+            }
             else
                 rest();
         };
@@ -354,13 +377,13 @@ export function createVoice(handlers) {
             if (rec !== r || e.error === 'aborted' || e.error === 'no-speech')
                 return;
             failed = true;
-            handlers().onError(ERRORS[e.error] ?? 'No se pudo reconocer la voz. Intenta de nuevo.');
+            handlers().onError(errorText(e.error, auto));
             finish();
         };
         r.onend = deliver;
         set('listening');
         if (!begin(r)) {
-            handlers().onError('No se pudo reconocer la voz. Intenta de nuevo.');
+            handlers().onError(auto && isIOS() ? TAP_AGAIN : 'No se pudo reconocer la voz. Intenta de nuevo.');
             closeMic();
             rest();
         }
@@ -421,7 +444,7 @@ export function createVoice(handlers) {
         handlers().onHeard('');
         await speak(texts, mine);
         if (turn === mine)
-            listenCommand();
+            listenCommand(true);
     }
     async function handle(text) {
         const mine = ++turn;

@@ -558,7 +558,7 @@ export default function Alicia({ page, onEdit }) {
       const at = soonTime()
       try {
         scheduleAt(post, at)
-        say('ai', t('⏳ No pude publicarla al instante, así que la programé para las {h}, en unos minutos. Deja la app abierta: desde ella se envía.', { h: clock(at) }))
+        say('ai', t('⏳ No pude publicarla al instante, así que la programé para las {h}, en unos minutos. Se envía sola, aunque cierres la app.', { h: clock(at) }))
       } catch (e) { say('err', t('No pude publicarla ni programarla: {e}', { e: e.message })) }
     })
     return t('🚀 La estoy publicando ahora.')
@@ -567,11 +567,11 @@ export default function Alicia({ page, onEdit }) {
   const scheduleOrSoon = (post, at) => {
     if (at > Date.now() + 30000) {
       scheduleAt(post, at)
-      return t('📅 Programada para {w}. Deja la app abierta a esa hora: desde ella se envía.', { w: `${dayLabel(dayString(new Date(at)))} · ${clock(at)}` })
+      return t('📅 Programada para {w}. Se envía sola, aunque cierres la app.', { w: `${dayLabel(dayString(new Date(at)))} · ${clock(at)}` })
     }
     const soon = soonTime()
     scheduleAt(post, soon)
-    return t('⏳ La hora pedida ya pasó, así que la programé para las {h}, en unos minutos. Deja la app abierta: desde ella se envía.', { h: clock(soon) })
+    return t('⏳ La hora pedida ya pasó, así que la programé para las {h}, en unos minutos. Se envía sola, aunque cierres la app.', { h: clock(soon) })
   }
 
   // Programa o publica sin preguntar lo que se acaba de crear en modo autoritario. Devuelve el mensaje para el chat.
@@ -678,7 +678,7 @@ export default function Alicia({ page, onEdit }) {
       list = list.map((p) => (p.id === next.id ? next : p))
       count++
     }
-    if (count) say('ai', t('📅 Programé {n}. Deja la app abierta a la hora de publicar: desde ella se envían.', { n: count }))
+    if (count) say('ai', t('📅 Programé {n}. Se envían solas, aunque cierres la app.', { n: count }))
     if (count < drafts.length) say('ai', t('Quedaron {n} sin programar: mira el aviso de cada una.', { n: drafts.length - count }))
     return undefined
   }
@@ -1011,6 +1011,7 @@ export default function Alicia({ page, onEdit }) {
           </div>
           {voice.wakeSupported && <label className="ali-check"><input type="checkbox" checked={voice.wake} onChange={(e) => voice.setWake(e.target.checked)} /> {t('Activar al decir «Oye Alicia»')}</label>}
           {voice.supported && <label className="ali-check"><input type="checkbox" checked={natural} onChange={(e) => toggleNatural(e.target.checked)} /> {t('Voz natural (Aoede, cupo limitado)')}</label>}
+          {voice.supported && !voice.wakeSupported && <p className="ali-voice-hint">🎙️ {t('En iPhone toca el micrófono para hablar con Alicia (después de cada respuesta, tócalo otra vez). También puedes dictar con el micrófono del teclado.')}</p>}
           {voice.wake && <p className="ali-voice-hint">🎙️ {t('El micrófono queda encendido mientras la app está a la vista. Tu navegador envía el audio a su proveedor para reconocerlo.')}</p>}
         </form>
       </section>

@@ -4,6 +4,7 @@
 import { supabase } from './supabase.js'
 import { workspaceId } from './workspace.js'
 import { t } from './i18n.jsx'
+import { ensureAudioTrack } from './silentAudio.js'
 
 const DB = 'gz-media'
 const STORE = 'videos'
@@ -70,10 +71,12 @@ export const loadVideo = async (id) => {
 }
 
 /** Sube a Supabase el video guardado localmente (si lo hay). */
-export const pushVideo = async (id) => {
-  const blob = await localGet(id)
+export const pushVideo = async (id, { music = false } = {}) => {
+  let blob = await localGet(id)
   const p = await path(id)
   if (!blob || !p) return false
+  // Con música de Instagram, la copia de la nube (la que publica el servidor) debe ser MP4 con pista de audio
+  if (music) blob = await ensureAudioTrack(blob)
   const { error } = await supabase.storage.from('post-videos').upload(p, await videoBytes(blob), { contentType: blob.type || 'video/mp4', upsert: true })
   return !error
 }

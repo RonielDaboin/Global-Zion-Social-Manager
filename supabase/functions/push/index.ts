@@ -54,12 +54,23 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
     const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')
-    const { data: u, error: ue } = await admin.auth.getUser(jwt)
-    if (ue || !u.user) throw new HttpError(401, 'Inicia sesión para continuar')
-    const { data: ws, error: we } = await admin.rpc('member_workspace', { p_user: u.user.id })
-    if (we) throw new HttpError(500, we.message)
-    if (!ws) throw new HttpError(403, 'Esta app es privada: tu cuenta no tiene acceso.')
     const b = await req.json().catch(() => ({}))
+    // La función `run-scheduled` avisa de lo que publicó el servidor con la clave de servicio (no hay sesión de usuario)
+    const service = jwt !== '' && jwt === env('SUPABASE_SERVICE_ROLE_KEY') && b.action === 'send' && b.event !== 'test' && /^[0-9a-f-]{36}$/.test(String(b.workspace))
+    let ws: string
+    let u: { user: { id: string; user_metadata?: Record<string, string> } }
+    if (service) {
+      ws = String(b.workspace)
+      u = { user: { id: '', user_metadata: {} } }
+    } else {
+      const { data: au, error: ue } = await admin.auth.getUser(jwt)
+      if (ue || !au.user) throw new HttpError(401, 'Inicia sesión para continuar')
+      const { data: w, error: we } = await admin.rpc('member_workspace', { p_user: au.user.id })
+      if (we) throw new HttpError(500, we.message)
+      if (!w) throw new HttpError(403, 'Esta app es privada: tu cuenta no tiene acceso.')
+      ws = w as string
+      u = { user: au.user as unknown as typeof u.user }
+    }
 
     if (b.action === 'key') return json({ publicKey: (await vapid()).public_key })
     if (b.action === 'subscribe') {

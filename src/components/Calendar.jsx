@@ -151,7 +151,7 @@ export default function Calendar({ edit }) {
           )}
         />
       )}
-      <p className="hint"><Icon name="clock" size={14} /> {t('Las publicaciones programadas se envían automáticamente mientras esta ventana esté abierta (en modo real, usa un backend con cron).')}</p>
+      <p className="hint"><Icon name="clock" size={14} /> {t('Las publicaciones programadas se envían solas a su hora, aunque cierres la app (Instagram, Facebook y TikTok).')}</p>
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react'
-import { publishPost, cleanupPostMedia, handleOAuthCallback, onOAuthResult, fetchSocial, socialCall, mayBePublished, reconcilePost } from './social.js'
+import { publishPost, cleanupPostMedia, handleOAuthCallback, onOAuthResult, fetchSocial, socialCall, mayBePublished, reconcilePost, prepareScheduled } from './social.js'
 import { uid } from './formats.js'
 import { t } from './i18n.jsx'
 import { supabase, toSession } from './supabase.js'
@@ -11,6 +11,7 @@ import { cleanupContent, markContentPublished } from './content.js'
 import { readPostCache, writePostCache } from './postCache.js'
 import { fillNumbers, maxNum } from './postNumbers.js'
 import { sendAlert, syncPush } from './push.js'
+import { activeMusic } from './audioMix.js'
 
 const Ctx = createContext(null)
 export const useApp = () => useContext(Ctx)
@@ -179,12 +180,22 @@ export function AppProvider({ children }) {
     const h = setTimeout(async () => {
       const synced = syncedRef.current
       const stable = posts.filter((p) => p.status !== 'publishing' && !claiming.current.has(p.id)) // lo reservado no se pisa
-      const up = stable.filter((p) => JSON.stringify(p) !== synced[p.id])
+      let up = stable.filter((p) => JSON.stringify(p) !== synced[p.id])
       const del = Object.keys(synced).filter((id) => !posts.some((p) => p.id === id))
       if (!up.length && !del.length) return
       try {
         const ws = await workspaceId()
-        for (const p of up) if (p.mediaType === 'video' && p.status !== 'published') await pushVideo(p.id).catch(() => {})
+        for (const p of up) if (p.mediaType === 'video' && p.status !== 'published') await pushVideo(p.id, { music: !!activeMusic(p) }).catch(() => {})
+        // Lo programado se deja listo para que el servidor lo publique aunque la app esté cerrada
+        const prepared = new Map()
+        for (const p of up) {
+          if (p.status !== 'scheduled') continue
+          try { const pr = await prepareScheduled(p); if (pr) prepared.set(p.id, pr) } catch (e) { console.warn('No se pudo preparar para el servidor:', e) }
+        }
+        if (prepared.size) {
+          up = up.map((p) => (prepared.has(p.id) ? { ...p, prepared: prepared.get(p.id) } : p))
+          setPosts((cur) => cur.map((p) => (prepared.has(p.id) && p.status === 'scheduled' ? { ...p, prepared: prepared.get(p.id) } : p)))
+        }
         const versions = await upsertPosts(ws, up)
         await deletePosts(ws, del)
         up.forEach((p) => { syncedRef.current[p.id] = JSON.stringify(p) })

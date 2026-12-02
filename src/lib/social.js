@@ -12,6 +12,7 @@ import { renderToDataURL } from './render.js'
 import { makePhotoReel, reelFrame } from './photoReel.js'
 import { supabase } from './supabase.js'
 import { activeMusic } from './audioMix.js'
+import { ensureAudioTrack } from './silentAudio.js'
 import { workspaceId } from './workspace.js'
 import { logAI, isLimitMsg } from './aiUsage.js'
 
@@ -175,7 +176,7 @@ export function onOAuthResult(cb) {
 }
 
 /** Sube la imagen/video a Storage (bucket público) para que Instagram/Facebook puedan descargarlos. */
-async function uploadMedia(post, kind, src = post.image, tag = '', sink = null) {
+async function uploadMedia(post, kind, src = post.image, tag = '', sink = null, dir = '') {
   const ws = await workspaceId()
   if (!ws) throw new Error(t('Inicia sesión para continuar'))
   let blob, ext
@@ -187,7 +188,7 @@ async function uploadMedia(post, kind, src = post.image, tag = '', sink = null) 
     blob = await (await fetch(src)).blob()
     ext = blob.type === 'image/png' ? 'png' : 'jpg'
   }
-  const path = `${ws}/${post.id}${tag}-${Date.now()}.${ext}`
+  const path = `${ws}/${dir}${post.id}${tag}-${Date.now()}.${ext}`
   // El video se envía como bytes: como Blob, Safari en iPhone puede subirlo vacío
   const body = kind === 'video' ? await videoBytes(blob) : blob
   const { error } = await withTimeout(
@@ -196,6 +197,48 @@ async function uploadMedia(post, kind, src = post.image, tag = '', sink = null) 
   if (error) throw new Error(/exceeded the maximum/i.test(error.message) ? t('El video pesa demasiado para subirlo (máximo 50 MB). Recórtalo en el editor o comprímelo.') : error.message)
   sink?.push(path)
   return supabase.storage.from('post-media').getPublicUrl(path).data.publicUrl
+}
+
+/** Huella de lo que hace falta preparar: si no cambia, lo ya subido sigue valiendo. */
+const prepSig = (post) => JSON.stringify([
+  post.image?.length, post.image?.slice(-48), post.platforms, post.format, post.story, post.mediaType,
+  post.design ? designFormats(post.design) : null, activeMusic(post)?.id || null,
+])
+
+/**
+ * Programar para que el servidor publique con la app cerrada: el servidor no puede dibujar el diseño ni crear el video
+ * de una foto con música, así que aquí se dejan listos en Storage (carpeta `sched/`) y sus enlaces van en `post.prepared`.
+ * Devuelve el nuevo `prepared`, o null si no hay nada que hacer (ya estaba al día o no aplica).
+ */
+export async function prepareScheduled(post) {
+  if (post.status !== 'scheduled' || post.mediaType === 'video') return null // el video lo sube pushVideo
+  if (!post.platforms?.some((p) => ['instagram', 'facebook', 'tiktok'].includes(p)) || !post.image) return null
+  const sig = prepSig(post)
+  if (post.prepared?.sig === sig) return null
+  const ws = await workspaceId()
+  if (!ws) return null
+  const paths = []
+  const prepared = { sig, paths }
+  const music = activeMusic(post)
+  for (const p of post.platforms) {
+    for (const fid of postTargets(post, p)) {
+      const reel = p === 'instagram' && fid !== 'ig-story' && !!music
+      const key = reel ? 'reel-' + fid : fid
+      if (prepared[key]) continue
+      if (reel) {
+        const src = post.design ? await renderToDataURL({ ...post.design, format: fid }, 'image/jpeg', 0.95, 1080) : post.image
+        prepared[key] = await uploadMedia(post, 'video', await makePhotoReel(src), '-' + key, paths, 'sched/')
+      } else {
+        const framed = fid === 'ig-story' && fid !== post.format && !(post.design && designFormats(post.design).includes(fid))
+        const src = framed ? (await reelFrame(post.image)).toDataURL('image/jpeg', 0.92)
+          : fid === post.format || !post.design ? post.image : await renderToDataURL({ ...post.design, format: fid })
+        prepared[key] = await uploadMedia(post, 'image', src, '-' + key, paths, 'sched/')
+      }
+    }
+  }
+  // Lo preparado antes (y ya sin uso) se borra
+  if (post.prepared?.paths?.length) supabase.storage.from('post-media').remove(post.prepared.paths).catch(() => {})
+  return prepared
 }
 
 export async function publishPost(post, accounts, { onWaiting } = {}) {
@@ -247,7 +290,9 @@ export async function publishPost(post, accounts, { onWaiting } = {}) {
         const music = p === 'instagram' && fid !== 'ig-story' ? activeMusic(post) : null
         const reel = !isVideo && !!music && !!post.image
         if (music) m.audio = { id: music.id, volume: music.volume, videoVolume: music.videoVolume }
-        if (isVideo) m.videoUrl = media.video ||= await uploadMedia(post, 'video', undefined, '', videoPaths)
+        // Con música de Instagram el archivo debe ser MP4 con pista de audio: si el video no la tiene, se le agrega una en silencio
+        if (isVideo && music) m.videoUrl = media['video-music'] ||= await uploadMedia(post, 'video', await ensureAudioTrack(await loadVideo(post.id)), '-music', videoPaths)
+        else if (isVideo) m.videoUrl = media.video ||= await uploadMedia(post, 'video', undefined, '', videoPaths)
         else if (reel) m.videoUrl = await reelUrl(fid)
         else if (post.image) m.imageUrl = await imageUrl(fid)
         let r
@@ -285,6 +330,10 @@ export async function cleanupPostMedia() {
     const { data } = await supabase.storage.from('post-media').list(uid, { limit: 1000 })
     const old = (data || []).filter((f) => VIDEO_EXT.test(f.name) && Date.now() - new Date(f.created_at || 0).getTime() > 3600000)
     if (old.length) await supabase.storage.from('post-media').remove(old.map((f) => `${uid}/${f.name}`))
+    // Archivos preparados para publicar desde el servidor que quedaron sin usar (más de 45 días)
+    const { data: sched } = await supabase.storage.from('post-media').list(`${uid}/sched`, { limit: 1000 })
+    const stale = (sched || []).filter((f) => f.name && Date.now() - new Date(f.created_at || Date.now()).getTime() > 45 * 86400000)
+    if (stale.length) await supabase.storage.from('post-media').remove(stale.map((f) => `${uid}/sched/${f.name}`))
   } catch { /* ignore */ }
 }
 
