@@ -1,5 +1,5 @@
 // Lo que Alicia puede ver de la app y cómo se aplican los cambios que propone. Aquí no se publica ni se borra nada.
-import { PLATFORMS, STORY_MAX_SECONDS, hasStory } from './formats.js'
+import { PLATFORMS, STORY_MAX_SECONDS, hasStory, postTargets } from './formats.js'
 import { composeCaption, normalizeTags, initialSheet, withContact } from './postSheet.js'
 import { dayString, timeString, slotTime, isPast } from './aliciaPlan.js'
 import { scheduledInMonth } from './plans.js'
@@ -11,7 +11,7 @@ export const editorBridge = { current: null }
 /** Estados en los que se puede cambiar una publicación guardada. */
 export const EDITABLE = ['draft', 'scheduled', 'failed']
 const MAX_PENDING = 25 // una semana con varias publicaciones al día tiene que caber entera
-const MAX_PUBLISHED = 6
+const MAX_PUBLISHED = 15
 
 export const toWhen = (ts) => `${dayString(new Date(ts))}T${timeString(new Date(ts))}`
 
@@ -20,7 +20,7 @@ export const toWhen = (ts) => `${dayString(new Date(ts))}T${timeString(new Date(
  * `refs` permite volver de la referencia al id. Las de `onScreen` (ids) y las de `numbers` van siempre, por antiguas
  * que sean.
  */
-export function appContext({ page, posts, accounts, editor, onScreen = [], numbers = [] }) {
+export function appContext({ page, posts, accounts, editor, onScreen = [], numbers = [], app = {} }) {
   const byDate = (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
   const shown = new Set(onScreen)
   const pinned = (p) => shown.has(p.id) || numbers.includes(p.num)
@@ -40,17 +40,22 @@ export function appContext({ page, posts, accounts, editor, onScreen = [], numbe
     const errors = Object.entries(p.results || {}).filter(([, r]) => !r.ok).map(([network, r]) => `${network}: ${r.error}`)
     // De lo ya publicado no se puede cambiar nada: basta con el comienzo
     const short = p.status === 'published'
+    const music = p.igMusic?.title ? `${p.igMusic.title}${p.igMusic.artist ? ' · ' + p.igMusic.artist : ''}${p.igMusic.off ? ' (apagada: sale con el sonido original)' : ''}` : ''
+    const links = Object.entries(p.results || {}).filter(([, r]) => r.ok && r.permalink).map(([network, r]) => `${network}: ${r.permalink}`)
     return {
       ref, numero: p.num || null, enPantalla: shown.has(p.id), status: p.status, type: p.mediaType === 'video' ? 'video' : 'image', when: at ? toWhen(at) : '', networks: p.platforms, historia: hasStory(p),
       title: sheet.title, description: short ? sheet.description.slice(0, 160) : sheet.description, tags: sheet.tags, errors,
+      musica: music, formatos: p.platforms.includes('instagram') ? postTargets(p, 'instagram') : [p.format],
+      creada: p.createdAt ? toWhen(p.createdAt) : '', autor: p.author?.name || '', publicadaPor: p.publishedBy?.name || '', enlaces: links,
+      programadaDesdeServidor: p.status === 'scheduled' ? 'se envía sola a su hora, aunque la app esté cerrada (Instagram, Facebook y TikTok)' : undefined,
     }
   })
-  const connected = Object.keys(accounts).map((id) => id + (accounts[id].real ? '' : ' (demo)'))
+  const connected = Object.keys(accounts).map((id) => id + (accounts[id].username ? ' @' + String(accounts[id].username).replace(/^@/, '') : '') + (accounts[id].real ? '' : ' (demo)'))
   const open = editor ? { ...editor, id: undefined, numero: posts.find((p) => p.id === editor.id)?.num || null } : null
   // La IA se equivoca al contar la lista (y «posts» puede venir recortada): los totales van ya calculados
   const count = (status) => posts.filter((p) => p.status === status).length
   const totales = { nota: 'Cuenta exacta de todas las publicaciones guardadas. Para decir cuántas hay usa estos números, no cuentes "posts".', programadas: count('scheduled'), borradores: count('draft'), publicadas: count('published'), fallidas: count('failed') }
-  return { refs, context: { page, totales, connected, editor: open, posts: list } } // si hay que recortar, que no sea el editor
+  return { refs, context: { page, app, totales, connected, editor: open, posts: list } } // si hay que recortar, que no sea el editor
 }
 
 /** Por qué no puede salir en historias, o null si puede. */

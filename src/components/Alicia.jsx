@@ -31,6 +31,8 @@ const YES = /^\s*¡?(s[ií]|dale|confirmo|confirmado|ok|yes|(cr[eé]a|pr[oó]gr[
 // Hablando se exige una orden clara: un «sí» suelto puede ser ruido o la charla de otra persona
 const CLEAR_YES = /confirmo|confirmado|cr[eé]al|gr[aá]mal|publ[ií]cal|apl[ií]cal/i
 const PUBLISH_YES = /confirmo|confirmado|publ[ií]cal/i
+const AUTO_ON = /(activa|activar|enciende|encender|prende|prender|pon|poner|habilita|habilitar)\w*\s+(el\s+)?modo\s+autoritari[oa]|modo\s+autoritari[oa]\s+(activado|encendido|on|s[ií])/i
+const AUTO_OFF = /(desactiva|desactivar|apaga|apagar|quita|quitar|saca|sacar|deshabilita|deshabilitar|cancela|cancelar)\w*\s+(el\s+)?modo\s+autoritari[oa]|modo\s+autoritari[oa]\s+(desactivado|apagado|off)/i
 const NO = /^\s*(no|no gracias|cancela|cancelar|descarta|descartar)[\s.!]*$/i
 const CINE_KEY = 'gz_alicia_cine'
 const AUTO_MODE_KEY = 'gz_alicia_auto'
@@ -382,6 +384,15 @@ export default function Alicia({ page, onEdit }) {
     return list.every((e) => e.values.send === 'schedule') ? 'sí, prográmalo' : 'sí, aplícalo'
   }
 
+  /** Datos generales de la app para que Alicia los conozca: no solo las publicaciones. */
+  const appFacts = () => ({
+    modoAutoritario: auto ? 'ACTIVO (hace lo pedido sin preguntar)' : 'apagado (pide confirmación)',
+    plan: access.plan?.name || access.plan?.id || '', limites: access.limits,
+    secciones: 'Panel (resumen), Crear publicación (editor de imágenes y videos, música de Instagram, historias), Contenido (biblioteca de archivos con 30 días de vigencia tras publicar), Publicaciones (lista con número fijo #), Calendario (programadas), Cuentas (Instagram, Facebook, TikTok, correo), Créditos IA, Perfil, Planes. Alicia crea, cambia, programa y publica por chat o por voz.',
+    videosLibresEnContenido: videos?.length ?? null,
+    voz: 'el usuario puede hablarle con el micrófono; en el computador también con «Oye Alicia»',
+  })
+
   const send = async (text, byVoice = false) => {
     const message = text.trim()
     if (!message || busy) return
@@ -407,6 +418,16 @@ export default function Alicia({ page, onEdit }) {
       return
     }
     awaiting.current = null
+    // Encender o apagar el modo autoritario también se pide escribiendo o hablando: lo resuelve la app
+    if (AUTO_OFF.test(message) || AUTO_ON.test(message)) {
+      const on = !AUTO_OFF.test(message)
+      try { localStorage.setItem(autoKey, on ? '1' : '0') } catch { /* ignore */ }
+      setAuto(on)
+      say('ai', on
+        ? t('⚡ Modo autoritario activado. Desde ahora creo, programo y publico lo que me pidas sin preguntarte.')
+        : t('Modo autoritario desactivado. Vuelvo a pedirte confirmación antes de crear, programar o publicar. 👍'))
+      return
+    }
     if (overLimit()) { say('err', limitMessage()); return }
     setThinking(true)
     let job = null // lo que toca hacer sin preguntar, cuando la IA ya contestó
@@ -419,7 +440,7 @@ export default function Alicia({ page, onEdit }) {
       if (made) history.push(`(Nota de la app: ya se crearon ${made} publicaciones y están en "posts". No las vuelvas a crear: para cambiarlas, publicarlas o programarlas usa "edit".)`)
       const editor = editorBridge.current?.snapshot() || null
       const picture = editor?.hasMedia ? await editorBridge.current.image().catch(() => null) : null
-      const { context, refs } = appContext({ page, posts: postsRef.current, accounts, editor, onScreen: items.map((x) => x.postId).filter(Boolean), numbers: numbersIn(message) })
+      const { context, refs } = appContext({ page, posts: postsRef.current, accounts, editor, onScreen: items.map((x) => x.postId).filter(Boolean), numbers: numbersIn(message), app: appFacts() })
       const r = await askAlicia({
         context, image: picture, auto, user: person,
         message, history, topics: TOPICS, freeVideos: free?.length || 0,
@@ -449,7 +470,7 @@ export default function Alicia({ page, onEdit }) {
         setFolded((f) => ({ ...f, edits: false }))
         const redo = proposed.find((e) => e.values.rebuild) // la versión nueva se abre sola
         // Hablando, publicar al instante nunca ocurre sin oír «sí, publícalo»: una frase mal entendida no se deshace
-        const held = proposed.filter((e) => !e.values.rebuild && (!free_ || (byVoice && e.values.send === 'now')))
+        const held = proposed.filter((e) => !e.values.rebuild && !free_)
         if (held.length) awaiting.current = { kind: 'edits', keys: held.map((e) => e.key) }
         if (free_) job = async () => { for (const e of proposed) if (!e.values.rebuild && !held.includes(e)) await apply(e); if (redo) apply(redo) }
         else if (redo) job = () => apply(redo)
@@ -463,8 +484,7 @@ export default function Alicia({ page, onEdit }) {
         const next = assignVideos(planned, free || [], free_ ? [] : items)
         setItems(next)
         setFolded((f) => ({ ...f, plan: false }))
-        if (free_ && byVoice && r.publish === 'now') awaiting.current = { kind: 'publishPlan', keys: next.map((x) => x.key) }
-        else if (free_) job = () => run(next, r.publish === 'draft' ? null : r.publish)
+        if (free_) job = () => run(next, r.publish === 'draft' ? null : r.publish)
         else awaiting.current = { kind: 'create' }
         if (made) say('ai', t('Las publicaciones que ya había creado siguen guardadas en Publicaciones. 📁'))
       }
