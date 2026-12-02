@@ -55,7 +55,10 @@ const FILTERS = [['all', 'Todas'], ['draft', 'Borradores'], ['scheduled', 'Progr
 export default function Posts({ edit, go }) {
   const { posts } = useApp()
   useLang()
-  const [f, setF] = useState('all')
+  // Desde el panel se llega con un estado ya elegido (borradores, programadas…)
+  const [f, setF] = useState(() => {
+    try { const v = sessionStorage.getItem('gz_posts_filter'); sessionStorage.removeItem('gz_posts_filter'); return ['draft', 'scheduled', 'published', 'failed'].includes(v) ? v : 'all' } catch { return 'all' }
+  })
   const list = posts.filter((p) => f === 'all' || p.status === f)
   return (
     <div className="page">

@@ -41,6 +41,12 @@ export default function Dashboard({ go, edit }) {
   ]
   const barTotal = bar.reduce((a, b) => a + b[2], 0)
 
+  // Cada tarjeta lleva a donde corresponde: las de estado abren Publicaciones ya filtradas por ese estado
+  const goPosts = (status) => {
+    try { sessionStorage.setItem('gz_posts_filter', status) } catch { /* ignore */ }
+    go('posts')
+  }
+
   // La imagen generada se abre como publicación nueva, con la ficha armada (contacto incluido) y el tono por defecto
   const openImage = ({ topic, tone, ...snap }) => {
     try { sessionStorage.removeItem('gz_edit') } catch { /* ignore */ }
@@ -64,8 +70,10 @@ export default function Dashboard({ go, edit }) {
             <button className="btn ghost cal-btn" onClick={() => go('calendar')}><Icon name="cal" size={16} /> {t('Calendario')}</button>
           </div>
         </div>
-        <div className="hero-nets" aria-hidden="true">
-          {Object.keys(PLATFORMS).map((id) => <span key={id} className={accounts[id] ? 'on' : ''}><PlatformLogo id={id} size={34} /></span>)}
+        <div className="hero-nets">
+          {Object.keys(PLATFORMS).map((id) => (
+            <button key={id} type="button" className="hero-net" onClick={() => go('accounts')} title={PLATFORMS[id].name} aria-label={PLATFORMS[id].name}><span className={accounts[id] ? 'on' : ''}><PlatformLogo id={id} size={34} /></span></button>
+          ))}
         </div>
       </section>
 
@@ -78,18 +86,18 @@ export default function Dashboard({ go, edit }) {
       {/* Indicadores */}
       <div className="kpis">
         {stats.map((s) => (
-          <div key={s.id} className={'kpi ' + s.tone}>
+          <button key={s.id} type="button" className={'kpi go ' + s.tone} onClick={() => goPosts(s.id)} aria-label={t(s.label)}>
             <span className="kpi-ico"><Icon name={s.icon} size={24} /></span>
             <div><small>{t(s.label)}</small><b>{s.value}</b><em>{t(s.sub)}</em></div>
-          </div>
+          </button>
         ))}
-        <div className="kpi gold">
+        <button type="button" className="kpi go gold" onClick={() => go('accounts')} aria-label={t('Cuentas conectadas')}>
           <span className="kpi-ico"><Icon name="link" size={24} /></span>
           <div>
             <small>{t('Cuentas conectadas')}</small><b>{connected.length}<i>/{total}</i></b>
             <div className="meter"><span style={{ width: `${(connected.length / total) * 100}%` }} /></div>
           </div>
-        </div>
+        </button>
       </div>
 
       <div className="dash-grid">
@@ -102,10 +110,10 @@ export default function Dashboard({ go, edit }) {
               : (
                 <>
                   <div className="stack" role="img" aria-label={t('Estado de tus publicaciones')}>
-                    {bar.filter((b) => b[2]).map(([k, , n]) => <span key={k} className={'seg-' + k} style={{ flexGrow: n }} />)}
+                    {bar.filter((b) => b[2]).map(([k, l, n]) => <span key={k} className={'seg-' + k + ' go'} style={{ flexGrow: n }} onClick={() => goPosts(k)} title={t(l)} />)}
                   </div>
                   <ul className="legend">
-                    {bar.map(([k, l, n]) => <li key={k}><i className={'seg-' + k} />{t(l)} <b>{n}</b></li>)}
+                    {bar.map(([k, l, n]) => <li key={k}><button type="button" className="legend-go" onClick={() => goPosts(k)}><i className={'seg-' + k} />{t(l)} <b>{n}</b></button></li>)}
                   </ul>
                 </>
               )}
@@ -154,7 +162,7 @@ export default function Dashboard({ go, edit }) {
                   {connected.map((id) => {
                     const p = PLATFORMS[id], acc = accounts[id]
                     return (
-                      <li key={id} className="acc-row">
+                      <li key={id} className="acc-row go" onClick={() => go('accounts')} role="link" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') go('accounts') }}>
                         <PlatformLogo id={id} size={38} />
                         <div>
                           <b>{accountLabel(p, acc)}</b>

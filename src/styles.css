@@ -1758,8 +1758,8 @@ label.video-empty:hover, label.video-empty:focus-visible { background: #ffffff0d
 
 /* Iconos de redes del encabezado del Panel: flotación sutil escalonada */
 .hero-nets span { display: inline-grid; animation: hn-float 5s ease-in-out infinite; transition: opacity .3s, filter .3s, transform .3s; }
-.hero-nets span:nth-child(2) { animation-delay: -.7s; } .hero-nets span:nth-child(3) { animation-delay: -1.4s; } .hero-nets span:nth-child(4) { animation-delay: -2.1s; }
-.hero-nets span:nth-child(5) { animation-delay: -2.8s; } .hero-nets span:nth-child(6) { animation-delay: -3.5s; } .hero-nets span:nth-child(7) { animation-delay: -4.2s; }
+.hero-nets .hero-net:nth-child(2) span { animation-delay: -.7s; } .hero-nets .hero-net:nth-child(3) span { animation-delay: -1.4s; } .hero-nets .hero-net:nth-child(4) span { animation-delay: -2.1s; }
+.hero-nets .hero-net:nth-child(5) span { animation-delay: -2.8s; } .hero-nets .hero-net:nth-child(6) span { animation-delay: -3.5s; } .hero-nets .hero-net:nth-child(7) span { animation-delay: -4.2s; }
 .hero-nets span.on { animation-name: hn-float, hn-glow; animation-duration: 5s, 3.5s; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
 .hero-nets span:hover { opacity: .9; filter: none; }
 @keyframes hn-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
@@ -2895,3 +2895,14 @@ button.ali-plan-tag > span:first-child { min-width: 0; }
 .ali-fab-mic { width: 9px; height: 9px; border-radius: 50%; background: #f43f5e; box-shadow: 0 0 10px #f43f5e; animation: voiceDot 1.6s ease-in-out infinite; }
 @media (max-width: 400px) { .ali-voice { gap: 8px; padding: 8px; } .ali-voice .ali-voice-ball { --aiorb: 44px; } }
 @media (prefers-reduced-motion: reduce) { .ali-voice, .ali-voice .ali-voice-ball, .ali-fab-mic { animation: none; } }
+
+/* Panel: tarjetas e iconos que llevan a su sección */
+button.kpi.go { text-align: left; font: inherit; color: inherit; width: 100%; cursor: pointer; }
+button.kpi.go:focus-visible, .hero-net:focus-visible, .legend-go:focus-visible, .acc-row.go:focus-visible { outline: 2px solid var(--gold, #f5b942); outline-offset: 2px; }
+.hero-net { background: none; border: 0; padding: 0; cursor: pointer; line-height: 0; }
+.hero-net:hover span { opacity: 1; filter: none; }
+.stack .go { cursor: pointer; }
+.legend-go { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.legend-go:hover { text-decoration: underline; }
+.acc-row.go { cursor: pointer; border-radius: 12px; transition: background .15s; }
+.acc-row.go:hover { background: rgba(255,255,255,.05); }
