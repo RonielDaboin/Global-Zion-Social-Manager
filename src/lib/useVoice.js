@@ -34,7 +34,7 @@ export function useVoice(options) {
             onPhase: setPhase,
             onHeard: setHeard,
             synthesize: (text) => latest.current.synthesize(text),
-            wakeReply: () => latest.current.wakeReply,
+            wakeReply: (heard) => latest.current.wakeReply(heard),
             onCommand: (text) => latest.current.onCommand(text),
             onWake: () => latest.current.onWake(),
             onError: (message) => latest.current.onError(message),

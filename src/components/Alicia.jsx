@@ -20,6 +20,7 @@ import { numbersIn, namedNumber } from '../lib/postNumbers.js'
 import { renderToDataURL } from '../lib/render.js'
 import AutoPost from './AutoPost.jsx'
 import { useVoice } from '../lib/useVoice.js'
+import { wakeWords } from '../lib/voiceEngine.js'
 import { t, useLang, getLang, locale } from '../lib/i18n.jsx'
 import { Icon, PlatformLogo, StatusTag } from './ui.jsx'
 import AiOrb from './AiOrb.jsx'
@@ -519,7 +520,15 @@ export default function Alicia({ page, onEdit }) {
   const aloudRef = useRef(null); aloudRef.current = pendingAloud
   const voice = useVoice({
     lang: lang === 'en' ? 'en-US' : 'es-CL',
-    wakeReply: person.name ? t('Dime, {n}.', { n: person.nick || person.name }) : t('Dime.'),
+    // Cada forma de llamarla tiene su respuesta: «Alicia» → «Roni, dime»; «hola Alicia» → «Hola Roni, dime»; «hija» → «Hola padre, dime»; «Ali» → «Ron» en broma
+    wakeReply: (heard) => {
+      const w = wakeWords(heard)
+      const who = person.nick || person.name
+      if (w?.name === 'hija') return t('Hola padre, dime.')
+      if (w?.name === 'ali') return who ? t('¡{n}!', { n: who.length > 3 ? who.slice(0, 3) : who }) : t('Dime.')
+      if (!who) return t('Dime.')
+      return w?.greet ? t('Hola {n}, dime.', { n: who }) : t('{n}, dime.', { n: who })
+    },
     onWake: () => { if (access.limits.autoPost) setOpen(true) },
     onError: (message) => say('err', t(message)),
     synthesize: async (text) => {

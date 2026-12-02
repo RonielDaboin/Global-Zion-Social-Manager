@@ -14,7 +14,12 @@ const ERRORS = {
 };
 const FATAL = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'];
 /** Solo al comienzo de la frase: nombrar a una "Alicia" en medio de una conversación no la activa. */
-export const WAKE = /^\s*(?:(?:oye|hola|hey|ey|ok|okey)[\s,]+)?ali[csz]ia(?![a-záéíóúñ])[\s,.:;!¡¿?]*(.*)$/i;
+export const WAKE = /^\s*(?:(oye|hola|hey|ey|ok|okey)[\s,]+)?(ali[csz]ia|ali|hija)(?![a-záéíóúñ])[\s,.:;!¡¿?]*(.*)$/i;
+/** Con qué palabras la llamaron: el saludo (oye, hola…) y el nombre (alicia, ali, hija). */
+export const wakeWords = (text) => {
+    const m = WAKE.exec(text);
+    return m ? { greet: (m[1] || '').toLowerCase(), name: m[2].toLowerCase() } : null;
+};
 const BYE = /^\s*(adi[oó]s|chao|chau|hasta luego|eso es todo|nada m[aá]s|gracias|muchas gracias|det[eé]nte|deja de escuchar|c[aá]llate|silencio|terminar|bye)(\s+ali[csz]ia)?[\s.!]*$/i;
 const getCtor = () => {
     if (typeof window === 'undefined')
@@ -283,11 +288,11 @@ export function createVoice(handlers) {
                     continue;
                 closeMic();
                 handlers().onWake();
-                const request = match[1].trim();
+                const request = match[3].trim();
                 if (request.length > 2)
                     void handle(request);
                 else
-                    void reply([handlers().wakeReply()], ++turn);
+                    void reply([handlers().wakeReply(e.results[i][0].transcript)], ++turn);
                 return;
             }
         };
