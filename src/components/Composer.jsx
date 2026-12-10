@@ -98,6 +98,7 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
   const toggleReel = () => { setPhotoReel((on) => !on); setIgMusic(null) }
   // Historia de Instagram además del post o Reel; null = lo que digan los formatos del diseño
   const [story, setStory] = useState(src.story ?? null)
+  const [moreOpen, setMoreOpen] = useState(() => !!(src.igMusic || src.story != null || (w && w.photoReel))) // «Más opciones» (historia, música, copia del video)
   const [saveCopy, setSaveCopy] = useState(true) // descargar el video al ordenador al publicar/programar
   useEffect(() => { if (src.mediaType === 'video') loadVideo(src.id).then((b) => b && setVideoFile(b)) }, []) // eslint-disable-line
   // El archivo de video va a IndexedDB en cuanto se sube, para que también sobreviva a F5
@@ -155,8 +156,8 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
   const validate = (needPlatforms) => {
     if (isVideo && !videoFile) { notify(t('Sube un video para publicar.'), 'err'); return false }
     if (isVideo && video?.pending) { notify(t('Tienes cambios de video sin aplicar: pulsa “Aplicar” en el editor.'), 'err'); return false }
-    if (needPlatforms && storyOn && storyBlock) { notify(storyBlock, 'err'); return false }
-    if (needPlatforms && reelOn && !igMusic) { notify(t('Elige la canción del Reel o apaga «Publicar como Reel con música».'), 'err'); return false }
+    if (needPlatforms && storyOn && storyBlock) { setMoreOpen(true); notify(storyBlock, 'err'); return false }
+    if (needPlatforms && reelOn && !igMusic) { setMoreOpen(true); notify(t('Elige la canción del Reel o apaga «Publicar como Reel con música».'), 'err'); return false }
     if (caption.length > maxLen) { notify(t('El texto supera el límite de {n} caracteres', { n: maxLen }), 'err'); return false }
     if (needPlatforms && hasEmail && !subject.trim()) { notify(t('El correo necesita un asunto'), 'err'); return false }
     if (needPlatforms && needsTo && !recipients.trim()) { notify(t('Indica los destinatarios'), 'err'); return false }
@@ -307,6 +308,7 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
       {/* El video se abre como publicación aparte: el trabajo que había en el editor se conserva */}
       {autoOpen === 'video' && <AutoVideo onClose={() => setAutoOpen(null)} onBack={() => setAutoOpen('choose')} onReady={(d) => { setAutoOpen(null); onOpen(d) }} />}
 
+
       <div className="card">
         <h3>1 · {t('Tipo de contenido')}</h3>
         <div className="media-type">
@@ -328,12 +330,45 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
               </div>
             )}
             <ImageEditor design={design} setDesign={setDesign} />
-            <MusicStudio design={design} lim={lim} maxMB={lim.videoMB || 100} notify={notify}
-              onLocked={(msg) => openPlans(msg || t('La animación con música está disponible desde el plan PRO.'))}
-              onCreated={(file, meta) => { setVideoFile(file); setVideo(meta); setMediaType('video'); notify(t('¡Video con música listo! Revísalo y publícalo.')) }} />
+
           </>}
       </div>
 
+      {(platforms.includes('instagram') || isVideo) && (
+      <details className="opt-more" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
+        <summary>⚙️ {t('Más opciones')} <small>{t('historia, música y copia del video')}</small></summary>
+        <div className="opt-in">
+    {platforms.includes('instagram') && (
+      <div className="save-copy">
+        <span>
+          <b id="story-title">📲 {t('Subir también a las historias de Instagram')}</b>
+          <small>{storyOn && storyBlock ? '⚠️ ' + storyBlock : t('Sale a la misma hora que la publicación. Las historias no llevan texto ni música de Instagram.')}</small>
+        </span>
+        <button type="button" className="lib-switch" role="switch" aria-checked={storyOn} aria-labelledby="story-title" onClick={() => setStory(!storyOn)}>
+          <span className="lib-switch-track" aria-hidden="true"><i /></span>
+          <span>{storyOn ? t('Encendido') : t('Apagado')}</span>
+        </button>
+      </div>
+  )}
+    {isVideo && platforms.includes('instagram') && design.format !== 'ig-story' && (accounts.instagram?.real
+      ? <IgMusic value={igMusic} onChange={setIgMusic} notify={notify} />
+      : <p className="muted">🎵 {t('Conecta Instagram en Cuentas para poder usar su música.')}</p>)}
+    {canReel && <PhotoReel on={photoReel} onToggle={toggleReel} design={design} format={fmts.find((f) => f !== 'ig-story')} music={igMusic} onMusic={setIgMusic} notify={notify} />}
+    {isVideo && (
+      <div className="save-copy">
+        <span>
+          <b id="save-copy-title">💾 {t('Descargar una copia del video en mi computadora')}</b>
+          <small>{t('Recomendado: para ahorrar espacio, el video se elimina de la nube cuando se publica. Si lo programas, se descarga ahora y se borra al publicarse.')}</small>
+        </span>
+        <button type="button" className="lib-switch" role="switch" aria-checked={saveCopy} aria-labelledby="save-copy-title" onClick={() => setSaveCopy((v) => !v)}>
+          <span className="lib-switch-track" aria-hidden="true"><i /></span>
+          <span>{saveCopy ? t('Encendido') : t('Apagado')}</span>
+        </button>
+      </div>
+  )}
+        </div>
+      </details>
+  )}
       <div className="card">
         <h3>2 · {t('Texto de la publicación')}</h3>
         <div className="sheet" ref={sheetRef} aria-busy={sheetBusy}>
@@ -341,11 +376,11 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
             <div><b>✨ {t('Título, descripción y tags con IA')}</b><small>{isVideo ? t('La IA mira varios fotogramas del video (no escucha el audio).') : t('La IA mira la imagen y lo que tiene escrito.')}</small></div>
             <button type="button" className="btn primary sm" disabled={sheetBusy} onClick={genSheet}>{sheetBusy ? t('Analizando el contenido…') : sheet.ai ? t('Generar de nuevo') : t('Generar con IA')}</button>
           </div>
-          <div className="sheet-tones" role="group" aria-label={t('Tono del texto')}>
-            <small>{t('Tono del texto')}</small>
-            {TONES.map(([value, label]) => (
-              <button key={value} type="button" className={'chip' + (tone === value ? ' on' : '')} aria-pressed={tone === value} onClick={() => setTone(value)}>{t(label)}</button>
-            ))}
+          <div className="sheet-tones compact">
+            <label htmlFor="sheet-tone"><small>{t('Tono del texto')}</small></label>
+            <select id="sheet-tone" value={tone} onChange={(e) => setTone(e.target.value)}>
+              {TONES.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+            </select>
           </div>
           {sheetBusy && <span className="lib-bar" />}
           <div className="sheet-fields">
@@ -393,36 +428,8 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
             <label className="inl">{t('Destinatarios (correos o números, separados por coma)')}<input value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="cliente@correo.com, +56 9 1234 5678" /></label>
           </div>
         )}
-        {platforms.includes('instagram') && (
-          <div className="save-copy">
-            <span>
-              <b id="story-title">📲 {t('Subir también a las historias de Instagram')}</b>
-              <small>{storyOn && storyBlock ? '⚠️ ' + storyBlock : t('Sale a la misma hora que la publicación. Las historias no llevan texto ni música de Instagram.')}</small>
-            </span>
-            <button type="button" className="lib-switch" role="switch" aria-checked={storyOn} aria-labelledby="story-title" onClick={() => setStory(!storyOn)}>
-              <span className="lib-switch-track" aria-hidden="true"><i /></span>
-              <span>{storyOn ? t('Encendido') : t('Apagado')}</span>
-            </button>
-          </div>
-        )}
-        {isVideo && platforms.includes('instagram') && design.format !== 'ig-story' && (accounts.instagram?.real
-          ? <IgMusic value={igMusic} onChange={setIgMusic} notify={notify} />
-          : <p className="muted">🎵 {t('Conecta Instagram en Cuentas para poder usar su música.')}</p>)}
-        {canReel && <PhotoReel on={photoReel} onToggle={toggleReel} design={design} format={fmts.find((f) => f !== 'ig-story')} music={igMusic} onMusic={setIgMusic} notify={notify} />}
         {reelOn && platforms.some((p) => p !== 'instagram') && <p className="warn">⚠️ {t('La música solo va en Instagram: las otras redes reciben la imagen normal.')}</p>}
         {isVideo && igMusic && !igMusic.off && platforms.some((p) => p !== 'instagram') && <p className="warn">⚠️ {t('La música de Instagram solo se agrega en Instagram: en las otras redes el video va sin ella.')}</p>}
-        {isVideo && (
-          <div className="save-copy">
-            <span>
-              <b id="save-copy-title">💾 {t('Descargar una copia del video en mi computadora')}</b>
-              <small>{t('Recomendado: para ahorrar espacio, el video se elimina de la nube cuando se publica. Si lo programas, se descarga ahora y se borra al publicarse.')}</small>
-            </span>
-            <button type="button" className="lib-switch" role="switch" aria-checked={saveCopy} aria-labelledby="save-copy-title" onClick={() => setSaveCopy((v) => !v)}>
-              <span className="lib-switch-track" aria-hidden="true"><i /></span>
-              <span>{saveCopy ? t('Encendido') : t('Apagado')}</span>
-            </button>
-          </div>
-        )}
         {!isVideo && platforms.includes('youtube') && <p className="warn">⚠️ {t('YouTube solo admite videos: cambia a Video o quita YouTube.')}</p>}
         {isVideo && videoWarnings(video, platforms).map((w, i) => <p key={i} className="warn">⚠️ {w}</p>)}
         {!isVideo && formatMismatch.length > 0 && <p className="warn">⚠️ {t('El formato “{f}” no está pensado para {p}. Considera cambiar el formato.', { f: t(fmt.label), p: formatMismatch.map((m) => PLATFORMS[m].name).join(', ') })}</p>}
@@ -435,6 +442,12 @@ export default function Composer({ onDone, onDiscard, onOpen }) {
           <button className="btn primary" disabled={busy} onClick={() => run('now')}><Icon name="send" size={16} /> {t('Publicar ahora')}</button>
         </div>
       </div>
+
+      {!isVideo && (
+        <MusicStudio design={design} lim={lim} maxMB={lim.videoMB || 100} notify={notify}
+              onLocked={(msg) => openPlans(msg || t('La animación con música está disponible desde el plan PRO.'))}
+              onCreated={(file, meta) => { setVideoFile(file); setVideo(meta); setMediaType('video'); notify(t('¡Video con música listo! Revísalo y publícalo.')) }} />
+      )}
     </div>
   )
 }

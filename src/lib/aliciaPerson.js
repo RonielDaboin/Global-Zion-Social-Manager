@@ -1,5 +1,5 @@
 // Cómo llama Alicia a quien tiene la sesión: la app la usa más de una persona.
-const NICKS = { roniel: 'Roni' } // apodos de quienes pidieron que se les llame así
+const NICKS = { roniel: 'Roni', alejandra: 'Alejandra' } // apodos de quienes pidieron que se les llame así
 
 export function personOf(session) {
   const full = String(session?.name || '').trim()

@@ -397,7 +397,7 @@ export default function Alicia({ page, onEdit }) {
   // Cada forma de llamarla tiene su respuesta: «Alicia» → «Roni, dime»; «hola Alicia» → «Hola Roni, dime»; «hija» → «Hola padre, dime»; «Ali» → «Ron» en broma
   const callReply = (w) => {
     const who = person.nick || person.name
-    if (w?.name === 'hija') return t('Hola padre, dime.')
+    if (w?.name === 'hija' && person.name === 'Roniel') return t('Hola padre, dime.')
     if (w?.name === 'ali') return who ? t('¡{n}!', { n: who.length > 3 ? who.slice(0, 3) : who }) : t('Dime.')
     if (!who) return t('Dime.')
     return w?.greet ? t('Hola {n}, dime.', { n: who }) : t('{n}, dime.', { n: who })

@@ -73,6 +73,7 @@ export default function ImageEditor({ design, setDesign }) {
   const [tick, setTick] = useState(0)
   const [zoom, setZoom] = useState(1)
   const [mode, setMode] = useState('basic') // 'basic' | 'adv'
+  const [fold, setFold] = useState('plantillas') // herramienta abierta: una a la vez para que el panel se vea limpio
   const [shop, setShop] = useState(false) // editor de imagen (recortar / quitar fondo)
   const [guides, setGuides] = useState(true)
   const [full, setFull] = useState(false)
@@ -223,7 +224,7 @@ export default function ImageEditor({ design, setDesign }) {
     }
     const hit = [...boxes.current].reverse().find((b) => !b.lock && p.x >= b.x - 30 && p.x <= b.x + b.w + 30 && p.y >= b.y - 30 && p.y <= b.y + b.h + 30)
     if (hit) {
-      setSel(hit.id)
+      setSel(hit.id); setFold("textos")
       wrapRef.current?.focus({ preventScroll: true })
       const l = design.layers.find((x) => x.id === hit.id)
       drag.current = { id: hit.id, dx: p.x - l.x * fmt.w, dy: p.y - l.y * fmt.h }
@@ -460,23 +461,20 @@ export default function ImageEditor({ design, setDesign }) {
           <button className={mode === 'basic' ? 'on' : ''} onClick={() => setMode('basic')}>{t('Básico')}</button>
           <button className={mode === 'adv' ? 'on' : ''} onClick={() => setMode('adv')}>{t('Avanzado')}</button>
         </div>
-        <section>
-          <h4>📐 {t('Formato')}</h4>
+        <Fold id="formato" fold={fold} setFold={setFold} title={<>📐 {t('Formato')}</>}>
           <div className="chips" role="group" aria-label={t('Formato')}>
             {FORMATS.map((f) => (
               <button key={f.id} aria-pressed={fmts.includes(f.id)} className={'chip' + (fmts.includes(f.id) ? ' on' : '') + (f.id === design.format ? ' cur' : '')} onClick={() => toggleFormat(f.id)}>{fmts.includes(f.id) ? '✓ ' : ''}{t(f.label)}</button>
             ))}
           </div>
           <p className="hint" style={{ justifyContent: 'flex-start', textAlign: 'left' }}>{t('Marca varios formatos para publicarlos a la vez (Instagram: un post y una story).')}</p>
-        </section>
+        </Fold>
 
-        <section>
-          <h4>🧩 {t('Plantillas')}</h4>
+        <Fold id="plantillas" fold={fold} setFold={setFold} title={<>🧩 {t('Plantillas')}</>}>
           <TemplateChips onPick={applyTemplate} limit={lim.templates} onLocked={() => openPlans(t('Tu plan {a} incluye {n} plantillas. Todas las plantillas están en el plan Premium.', { a: access.plan.name, n: lim.templates }))} />
-        </section>
+        </Fold>
 
-        <section>
-          <h4>🖼️ {t('Fondo')}</h4>
+        <Fold id="fondo" fold={fold} setFold={setFold} title={<>🖼️ {t('Fondo')}</>}>
           <div className="seg full">
             {[['gradient', 'Degradado'], ['solid', 'Color'], ['image', 'Imagen']].map(([v, l]) => (
               <button key={v} className={design.bg.type === v ? 'on' : ''} onClick={() => patchBg({ type: v })}>{t(l)}</button>
@@ -571,10 +569,9 @@ export default function ImageEditor({ design, setDesign }) {
           <label className="check"><input type="checkbox" checked={!!design.accent?.show} onChange={(e) => patch({ accent: { ...design.accent, show: e.target.checked } })} /> {t('Marco decorativo')}
             <input type="color" value={design.accent?.color || '#ffffff'} onChange={(e) => patch({ accent: { ...design.accent, color: e.target.value } })} />
           </label>
-        </section>
+        </Fold>
 
-        <section>
-          <h4>✨ {t('Imagen con IA')}</h4>
+        <Fold id="ia" fold={fold} setFold={setFold} title={<>✨ {t('Imagen con IA')}</>}>
           <textarea rows={2} value={aiPrompt} maxLength={1000} onChange={(e) => setAiPrompt(e.target.value)}
             placeholder={t('Describe la imagen que quieres generar…')} />
           <div className="row">
@@ -583,17 +580,15 @@ export default function ImageEditor({ design, setDesign }) {
             </button>
           </div>
           {aiErr && <p className="hint" style={{ color: 'var(--danger, #ff5d73)' }}>{aiErr}</p>}
-        </section>
+        </Fold>
 
         <div className={'collapse' + (mode === 'adv' ? ' open' : '')} aria-hidden={mode !== 'adv'}><div className="collapse-in">
-          <section>
-            <h4>😀 {t('Stickers')}{!lim.stickers && <LockTag plan="PRO" />}</h4>
+          <Fold id="stickers" fold={fold} setFold={setFold} title={<>😀 {t('Stickers')}{!lim.stickers && <LockTag plan="PRO" />}</>}>
             {lim.stickers ? <Stickers onAdd={addSticker} /> : <button className="btn ghost sm" onClick={() => openPlans(t('Los stickers están disponibles desde el plan PRO.'))}>🔒 {t('Desbloquear stickers')}</button>}
-          </section>
+          </Fold>
         </div></div>
 
-        <section>
-          <h4>📝 {t('Textos')} <button className="btn ghost sm" onClick={addLayer}><Icon name="plus" size={14} /> {t('Añadir')}</button></h4>
+        <Fold id="textos" fold={fold} setFold={setFold} title={<>📝 {t('Textos')}</>} action={<button className="btn ghost sm" onClick={() => { addLayer(); setFold('textos') }}><Icon name="plus" size={14} /> {t('Añadir')}</button>}>
           <div className="ai-texts">
             <input type="text" value={txtTopic} maxLength={300} onChange={(e) => setTxtTopic(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && aiTexts()} placeholder={t('Tema o idea (opcional)')} />
@@ -687,7 +682,7 @@ export default function ImageEditor({ design, setDesign }) {
               </div>
             </div>
           )}
-        </section>
+        </Fold>
       </div>
       {shop && design.bg.image && <ImageWorkshop canRemoveBg={lim.removeBg} canUpscale={lim.upscale} onLocked={(m) => openPlans(m)} image={design.bg.image} ratioHint={fmt.w / fmt.h} onApply={applyWorkshop} onClose={() => setShop(false)} />}
       {full && <FullPreview design={design} onClose={() => setFull(false)} />}
@@ -704,6 +699,20 @@ function FullPreview({ design, onClose }) {
       <button className="btn ghost sm lb-close" onClick={onClose}>✕</button>
       {url ? <img src={url} alt="" onClick={(e) => e.stopPropagation()} /> : <span className="hint">…</span>}
     </div>
+  )
+}
+
+// Herramienta plegable: solo una abierta a la vez (acordeón)
+function Fold({ id, fold, setFold, title, action, children }) {
+  const on = fold === id
+  return (
+    <section className={'fold' + (on ? ' is-open' : '')}>
+      <h4>
+        <button type="button" className="fold-t" aria-expanded={on} onClick={() => setFold(on ? '' : id)}>{title}</button>
+        {action}
+      </h4>
+      <div className={'collapse' + (on ? ' open' : '')} aria-hidden={!on}><div className="collapse-in"><div className="fold-body">{children}</div></div></div>
+    </section>
   )
 }
 

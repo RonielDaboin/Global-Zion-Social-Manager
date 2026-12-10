@@ -2906,3 +2906,29 @@ button.kpi.go:focus-visible, .hero-net:focus-visible, .legend-go:focus-visible, 
 .legend-go:hover { text-decoration: underline; }
 .acc-row.go { cursor: pointer; border-radius: 12px; transition: background .15s; }
 .acc-row.go:hover { background: rgba(255,255,255,.05); }
+
+/* ── Minimalismo en «Crear publicación»: herramientas plegables, una abierta a la vez ── */
+.tools section.fold { gap: 0; padding: 4px 14px; }
+.tools section.fold.is-open { padding: 6px 14px 14px; }
+.tools .fold > h4 { min-height: 40px; }
+.tools .fold-t { all: unset; flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; }
+.tools .fold-t:focus-visible { outline: 2px solid var(--ig, #dd2a7b); outline-offset: 2px; border-radius: 8px; }
+.tools .fold-t::after { content: ''; margin-left: auto; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .25s; flex-shrink: 0; }
+.tools .fold.is-open .fold-t::after { transform: rotate(-135deg); }
+.tools .fold > h4 .btn { margin-left: 8px; flex-shrink: 0; }
+.fold-body { display: grid; gap: 12px; padding-top: 10px; }
+.tools .hint { opacity: .7; }
+/* Pasos de la publicación más aireados y discretos */
+.page.cmp .card > h3 { font-size: 15px; font-weight: 700; letter-spacing: .01em; }
+.page.cmp .card > h3.sub { display: none; }
+.opt-more { margin-top: 14px; border: 1px solid var(--glass-line, var(--line)); border-radius: 14px; background: var(--glass, transparent); }
+.opt-more > summary { cursor: pointer; list-style: none; padding: 12px 14px; font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.opt-more > summary::-webkit-details-marker { display: none; }
+.opt-more > summary::after { content: ''; margin-left: auto; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .25s; }
+.opt-more[open] > summary::after { transform: rotate(-135deg); }
+.opt-more > summary small { font-weight: 400; opacity: .75; }
+.opt-more > .opt-in { padding: 0 14px 14px; display: grid; gap: 4px; }
+.opt-more .save-copy:first-child { margin-top: 0; }
+.sheet-tones.compact select { width: auto; min-width: 150px; }
+.quick-bar small { display: none; }
+@media (min-width: 900px) { .quick-bar small { display: inline; } }

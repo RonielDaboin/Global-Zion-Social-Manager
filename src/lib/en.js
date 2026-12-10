@@ -233,6 +233,8 @@ const EN = {
 
   // Dashboard
   'Hola, {name}': 'Hello, {name}',
+  'Más opciones': 'More options',
+  'historia, música y copia del video': 'story, music and video copy',
   'Este es el resumen de tu gestor de redes.': 'Here is the summary of your social manager.',
   'Borradores': 'Drafts',
   'Programadas': 'Scheduled',
